@@ -1,6 +1,11 @@
 HISTORIQUE DES VERSIONS - Application Fléchettes PDC
 ====================================================
 
+V20.6 (décembre 2026)
+  - Tournoi partagé : quand un tournoi est lancé sur un autre téléphone alors que ce téléphone garde un ancien tournoi (en cours ou
+    terminé), l'accueil affiche maintenant « Un tournoi est en cours sur un autre téléphone : rejoindre ». Avant, il n'affichait que
+    l'ancien tournoi local et la proposition de rejoindre restait cachée à l'intérieur de l'écran Tournoi.
+
 V20.5 (novembre 2026 ; les livraisons successives V20.0 à V20.4 sont regroupées ici)
   - Nouvelle organisation. Accueil : grand bouton « Nouvelle partie » puis tuiles Entraînement, Tournoi, Records, Joueurs, Son et voix.
     Barre du bas sur toutes les pages : Accueil, Entraînements, Records, Joueurs. Records et Joueurs ont chacun leur page.
