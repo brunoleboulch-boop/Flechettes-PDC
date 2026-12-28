@@ -1,12 +1,14 @@
 /* LECTURE EN DIRECT (copie de test) — écran caméra : calibrage, suivi des lancers, corrections, envoi du total dans le match.
-   Les calculs sont dans vision.js. Les images restent sur le téléphone : rien n'est enregistré ni envoyé. */
+   Les calculs sont dans vision.js. Les images ne sont pas enregistrées. Elles restent sur le téléphone, sauf pendant une partie en ligne
+   (enligne.js), où l'adversaire voit la cible en direct. */
 (function () {
   'use strict';
   var V = window.PDCVision;
   var K_CAL = 'pdc_cam_calib', K_AUTO = 'pdc_cam_auto', K_STAT = 'pdc_cam_stats', K_ZOOM = 'pdc_cam_zoom';
   var TICK = 110, HANDLES = [[0, -170, '20'], [170, 0, '6'], [0, 170, '3'], [-170, 0, '11']];
+  var CAM = { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } };
   var box = null, video = null, stream = null, track = null, timer = null, lock = null, api = null, isOpen = false, session = 0;
-  var H = null, tracker = null, darts = [], mode = 'calib', drag = -1, zoom = 1, last = null, busy = false, editIdx = -1, editMult = 1, visitClosed = false, starting = false, byHand = false, liveT = null, tapT = null, tapI = -1;
+  var H = null, tracker = null, darts = [], mode = 'calib', drag = -1, zoom = 1, last = null, busy = false, editIdx = -1, editMult = 1, visitClosed = false, waiting = false, starting = false, byHand = false, liveT = null, tapT = null, tapI = -1;
   var cvF = document.createElement('canvas'), cvS = document.createElement('canvas'), roi = null;
 
   function $(id) { return document.getElementById(id); }
@@ -26,7 +28,7 @@
       '<div class="cm-top"><button type="button" class="cm-btn" id="cm-close">✕ Fermer</button><div class="cm-title">Lecture en direct <small>essai</small></div>' +
         '<button type="button" class="cm-btn" id="cm-cal">Recalibrer</button></div>' +
       '<div class="cm-head" id="cm-head"></div>' +
-      '<div class="cm-view" id="cm-view"><video id="cm-video" playsinline muted autoplay></video><canvas id="cm-draw"></canvas></div>' +
+      '<div class="cm-view" id="cm-view"><video id="cm-video" playsinline muted autoplay></video><canvas id="cm-draw"></canvas><video id="cm-remote" class="cm-remote" playsinline muted autoplay></video></div>' +
       '<div class="cm-status" id="cm-status" role="status" aria-live="polite"></div>' +
       '<div class="cm-calib" id="cm-calib"><div class="cm-lights" id="cm-lights"></div><div class="cm-tip" id="cm-tip"></div>' +
         '<label class="cm-zoom" id="cm-zoom" hidden>Zoom <input type="range" id="cm-zoom-r"></label>' +
@@ -67,7 +69,8 @@
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { status('Ce navigateur ne donne pas accès à la caméra. Ouvrez l\'application dans Chrome.', 'err'); return; }
     var id = ++session; starting = true;
     status('Ouverture de la caméra…');
-    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } }).then(function (s) {
+    var shared = window.PDCOnline && window.PDCOnline.camStream();   // partie en ligne : une seule ouverture de la caméra pour la lecture et pour l'envoi
+    (shared ? Promise.resolve(shared.clone()) : navigator.mediaDevices.getUserMedia(CAM)).then(function (s) {
       starting = false;
       if (id !== session || !isOpen) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
       stream = s; track = s.getVideoTracks()[0]; video.srcObject = s;
@@ -229,7 +232,7 @@
   function go() {
     if (!H) return;
     lset(K_CAL, JSON.stringify({ H: H, w: video.videoWidth, h: video.videoHeight }));
-    darts = []; visitClosed = false; setMode('play'); beginTrack();
+    darts = []; visitClosed = false; setMode('play'); beginTrack(); refresh();
   }
   function setMode(m) {
     mode = m; clearTimeout(liveT); clearTimeout(tapT); tapI = -1; clearTimeout(timer); timer = null; tracker = null;
@@ -261,6 +264,7 @@
     timer = setTimeout(loop, TICK);
   }
   function onEvent(t, d) {
+    if (waiting) { if (t === 'vide') { H = tracker.H; darts = []; visitClosed = false; } return; }   // en ligne : l'adversaire joue, les fléchettes d'échauffement ne comptent pas
     if (t === 'dart') {
       if (visitClosed || darts.length >= 3) return;
       if (d.late && darts.some(function (q) { return q.x == null; })) return;   // déjà ajoutée à la main
@@ -294,6 +298,7 @@
   }
   function validate(fromTakeout) {
     var st = api && api.state ? api.state() : null, v = totalFor(st);
+    if (st && st.wait) return;
     if (api && !darts.length && !fromTakeout && !confirm('Aucune fléchette lue. Compter 0 pour cette volée ?')) return;
     if (api) {
       if (!api.submit(v)) { status('Ce total ne peut pas être enregistré. Corrigez la volée ou utilisez le pavé.', 'err'); return; }
@@ -303,6 +308,17 @@
     last = { v: v, who: st && st.name };
     darts = []; visitClosed = !fromTakeout && !!(tracker && tracker.count);   // validé à la main : on attend que la cible soit vide
     status((last.who ? last.who + ' : ' : 'Volée : ') + v + '. ' + (visitClosed ? 'Retirez les fléchettes.' : 'Au suivant.'), 'ok');
+    refresh();
+  }
+  // En ligne : l'état du match a pu changer sur l'autre téléphone.
+  function refresh() {
+    if (!isOpen) return;
+    var st = api && api.state ? api.state() : null, w = !!(st && st.wait);
+    if (api && (!st || st.over || st.pending)) { close(); return; }
+    if (waiting && !w) { darts = []; visitClosed = !!(tracker && tracker.count); if (mode === 'play') status(visitClosed ? 'À vous. Retirez d\'abord les fléchettes de la cible.' : 'À vous : lancez.', 'ok'); }
+    else if (w && !waiting) { darts = []; clearTimeout(tapT); tapI = -1; editIdx = -1; $('cm-edit').hidden = true; }
+    waiting = w;
+    if (w && mode === 'play') status('À ' + st.name + ' de lancer.');
     paint();
   }
   function speak(t) { try { if (window.PDCSpeak) window.PDCSpeak(t); } catch (e) {} }
@@ -311,6 +327,7 @@
   function paint() {
     if (!box) return;
     var st = api && api.state ? api.state() : null, h = '';
+    box.classList.toggle('waiting', waiting && mode === 'play');
     if (mode === 'play') {
       var rem = st && st.rem != null ? st.rem - sum() : null, bust = rem != null && (rem < 0 || (st.dbl && rem === 1) || (st.dbl && rem === 0 && darts.length && darts[darts.length - 1].m !== 2));
       if (st && st.players && st.players.length > 1) h = '<div class="cm-players">' + st.players.map(function (p) {
@@ -376,7 +393,8 @@
   function open(a) {   // a : { state() -> { name, rem, dbl, out, over, pending }, submit(total) -> bool } ou rien pour un essai libre
     build(); api = a || null; isOpen = true; darts = []; visitClosed = false; editIdx = -1; $('cm-edit').hidden = true;
     box.classList.add('show'); document.body.classList.add('cam-on');
-    setMode('calib'); startCam();
+    waiting = false; setMode('calib'); startCam(); refresh();
+    if (window.PDCOnline) window.PDCOnline.showRemote($('cm-remote'));
     try { history.pushState({ pdcCam: 1 }, ''); } catch (e) {}
   }
   function close(fromBack) {
@@ -386,7 +404,7 @@
     if (fromBack !== true) { try { if (history.state && history.state.pdcCam) history.back(); } catch (e) {} }
   }
   window.addEventListener('popstate', function () { if (isOpen) close(true); });   // touche Retour d'Android
-  window.PDCCamera = { open: open, close: close, isOpen: function () { return isOpen; } };
+  window.PDCCamera = { constraints: CAM, refresh: refresh, open: open, close: close, isOpen: function () { return isOpen; } };
   function init() { var t = document.getElementById('home-cam'); if (t) t.addEventListener('click', function () { open(null); }); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

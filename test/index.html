@@ -749,7 +749,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261228-2000-test">
+<meta name="pdc-build" content="20261228-2100-test">
 </head>
 <body>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigation principale"><div class="bn-in">
@@ -790,6 +790,8 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         <b>Records</b><span>Podium, moyennes, 180, checkouts</span></button>
       <button class="home-tile t-grey" id="home-players"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c1.9.8 3 2.7 3 5.6"/></svg>
         <b>Joueurs</b><span>Joueurs et équipes du club</span></button>
+      <button class="home-tile t-green pt-wide" id="home-online" type="button"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6M6 5a9 9 0 0 1 12 0M6 19a9 9 0 0 0 12 0"/></svg>
+        <b>Jouer en ligne</b><span>À distance, chacun sur sa cible, avec l'image de l'adversaire</span><em id="home-online-note"></em></button>
       <button class="home-tile t-blue pt-wide" id="home-cam" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3z"/></svg>
         <b>Lecture en direct</b><span>Essayer la caméra qui lit les fléchettes, sans match</span></button>
       <button class="home-tile t-blue pt-wide" id="home-photo" type="button"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
@@ -4368,17 +4370,47 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       }
       return null;
     }
+    // COPIE DE TEST : partie en ligne (enligne.js). M.net = { me: 0 ou 1 }. Chaque téléphone n'écrit que les volées de son joueur et envoie
+    // sa colonne ; l'autre la recopie. Les deux saisies ne peuvent donc pas s'écraser, même après une coupure.
+    function mine(p) { return !M.net || p === M.net.me; }
+    function netSend() { if (M && M.net && window.PDCOnline) window.PDCOnline.changed(netState()); }
+    function netState() {
+      return { cols: M.legs.map(function(l){ return l.rows.map(function(row){ return String(row[M.net.me] || ''); }); }), bull: M.bull, bn: M.net.bn || 0 };
+    }
+    function setBull(b) { M.bull = b; if (M.net) M.net.bn = (M.net.bn || 0) + 1; }
+    function netVisits(p) { var n = 0; M.legs.forEach(function(l){ l.rows.forEach(function(row){ if (String(row[p] || '') !== '') n++; }); }); return n; }
+    function netMerge(s) {   // s : état reçu, déjà contrôlé par enligne.js
+      if (!M || !M.net) return;
+      var o = 1 - M.net.me, before = netVisits(o), i, n = Math.max(M.legs.length, s.cols.length);
+      for (i = 0; i < n; i++) {
+        if (!M.legs[i]) M.legs[i] = { rows: [] };
+        var col = s.cols[i] || []; ensureRows(M.legs[i], col.length);
+        M.legs[i].rows.forEach(function(row, k){ row[o] = col[k] || ''; });
+      }
+      while (M.legs.length > 1 && legEmpty(M.legs[M.legs.length - 1])) M.legs.pop();
+      var bn = M.net.bn || 0;
+      if (s.bn > bn || (s.bn === bn && M.net.me === 1)) { M.bull = s.bull; M.net.bn = s.bn; }   // même numéro : le téléphone qui a créé la partie l'emporte
+      if (edit) { edit = null; typed = ''; }
+      var C = calc(); M.cur = C.legs.length - 1; prevLen = C.legs.length;
+      if (netVisits(o) === before + 1) {
+        var lv = lastVisit(C), cell = lv && lv.p === o ? C.legs[lv.leg].cells[lv.r][o] : null;
+        if (cell && cell.v != null && cell.st !== 'bad') announce(C, cell, cell.v, M.names[o]);
+      }
+      patch();
+      if (window.PDCCamera && window.PDCCamera.isOpen()) window.PDCCamera.refresh();
+    }
     function back() {
       var C = calc(), lv = lastVisit(C);
       if (edit) { edit = null; typed = ''; patch(); return; }
       if (typed !== '') { typed = ''; patch(); return; }
       if (!lv) return;
+      if (!mine(lv.p)) { Records.toast('Seul ' + M.names[lv.p] + ' peut corriger sa volée'); return; }
       M.legs[lv.leg].rows[lv.r][lv.p] = '';
       M.cur = lv.leg;
       while (M.legs.length > lv.leg + 1 && legEmpty(M.legs[M.legs.length - 1])) M.legs.pop();
-      if (M.bull && M.bull.leg > lv.leg) M.bull = null;
+      if (M.bull && M.bull.leg > lv.leg) setBull(null);
       prevLen = 0; typed = ''; edit = null;
-      patch();
+      patch(); netSend();
     }
 
     // ----- Affichage -----
@@ -4442,7 +4474,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         var sc = N() === 2 ? ' ' + C.w[w] + ' – ' + C.w[1 - w] : '';
         return '<div class="tm-end"><div class="tm-msg"><b>' + esc(M.names[w]) + '</b> gagne le match' + sc + '</div>' +
           '<button class="tool-btn primary tm-ok" data-m="ok">Valider le résultat</button>' +
-          '<button class="tm-undo-end" data-m="back">↺ Retour : annuler la dernière volée</button>' +
+          (mine((lastVisit(C) || { p: -1 }).p) ? '<button class="tm-undo-end" data-m="back">↺ Retour : annuler la dernière volée</button>' : '') +
           '<div class="tm-sub">Une volée se corrige encore jusqu\'à la validation.</div></div>';
       }
       if (L.pending) return '<div class="tm-msg">Manche décisive : désignez qui commence.</div>';
@@ -4450,16 +4482,21 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       if (!live) return '<div class="tm-msg">Manche terminée. Touchez une volée pour la corriger, ou revenez à la manche en cours.</div>' +
         '<button class="tool-btn" style="width:100%;" data-m="leg" data-i="' + (C.legs.length - 1) + '">Retour à la manche en cours</button>';
       var who, sub;
+      if (M.net && !edit && L.next && !mine(L.next.p)) {
+        var my = lastVisit(C);
+        return '<div class="tm-who">À <b>' + esc(M.names[L.next.p]) + '</b> de lancer</div>' +
+          (my && mine(my.p) ? '<button class="tm-undo-end" data-m="back">↺ Annuler ma dernière volée (' + (my.v == null ? esc(my.raw) : my.v) + ')</button>' : '');
+      }
       if (edit) { who = 'Correction · V' + (edit.r + 1) + ' · <b>' + esc(M.names[edit.p]) + '</b>'; }
       else if (L.next) { who = 'À <b>' + esc(M.names[L.next.p]) + '</b> de jouer'; }
       else who = '';
       var lv = lastVisit(C);
-      sub = lv ? 'Retour annule : ' + esc(M.names[lv.p]) + ' ' + (lv.v == null ? esc(lv.raw) : lv.v) : 'Aucune volée à annuler';
+      sub = lv && mine(lv.p) ? 'Retour annule : ' + esc(M.names[lv.p]) + ' ' + (lv.v == null ? esc(lv.raw) : lv.v) : 'Aucune volée à annuler';
       if (edit) sub = 'Tapez le nouveau total puis ✓. Retour annule la correction.';
       var disp = typed === '' ? '<span class="ph">total</span>' : esc(typed);
       return '<div class="tm-who' + (edit ? ' edit' : '') + '">' + who + '</div>' +
         '<div class="tm-entry"><div class="tm-cell num" id="tm-cell">' + disp + '</div>' +
-        '<button class="tm-back" data-m="back"' + (lv || edit || typed ? '' : ' disabled') + '><span class="ico">↺</span><span>Retour</span></button></div>' +
+        '<button class="tm-back" data-m="back"' + ((lv && mine(lv.p)) || edit || typed ? '' : ' disabled') + '><span class="ico">↺</span><span>Retour</span></button></div>' +
         '<div class="tm-sub tm-backsub">' + sub + '</div>' + keysHtml();
     }
     function sndLabel() { return Sound.muted() ? '🔇' : '🔊'; }
@@ -4476,6 +4513,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       el('tm-body').innerHTML = L.pending ? bullHtml() : histHtml(L);
       el('tm-foot').innerHTML = footHtml(C, L);
       var snd = el('tm-snd'); if (snd) snd.textContent = sndLabel();
+      if (M.net) { var ns = box.querySelector('.tm-screen'), away = !C.over && !!L.next && !mine(L.next.p) && !edit; if (ns) { ns.classList.add('net'); ns.classList.toggle('away', away); } }
       save();
       return C;
     }
@@ -4496,6 +4534,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var C = calc(); if (C.over) return;
       var L = C.legs[M.cur]; if (L.pending || M.cur !== C.legs.length - 1) return;
       var t = typed + k;
+      if (M.net && !edit && !(L.next && mine(L.next.p))) return;
       if (typed === '0') t = k;               // pas de zéro initial
       if (t.length > 3 || parseInt(t, 10) > 180) return;
       typed = t; paintCell();
@@ -4508,7 +4547,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       if (typed === '') { Records.toast('Tapez le total de la volée (0 à 180)'); return; }
       var v = parseInt(typed, 10);
       var target = edit ? { r: edit.r, p: edit.p } : L.next;
-      if (!target) return;
+      if (!target || !mine(target.p)) return;
       var leg = M.legs[M.cur];
       ensureRows(leg, target.r + 1);
       var old = leg.rows[target.r][target.p];
@@ -4522,7 +4561,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var wasEdit = !!edit, name = M.names[target.p];
       typed = ''; edit = null;
       if (!wasEdit) announce(C2, cell, v, name);
-      patch();
+      patch(); netSend();
       if (!wasEdit) photoAsk(cell.st, v);
     }
     // COPIE DE TEST : lecture en direct par la caméra (camera.js). Elle envoie le total de chaque volée comme si on le tapait.
@@ -4533,12 +4572,13 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       if (L.pending || !L.next) return { pending: true };
       var p = L.next.p, rem = L.rem[p];
       var tot = totals(C);
-      return { name: M.names[p], rem: rem, dbl: M.dbl, out: M.dbl ? checkout(rem) : '',
+      return { wait: !mine(p), name: M.names[p], rem: rem, dbl: M.dbl, out: M.dbl ? checkout(rem) : '',
         players: M.names.map(function(nm, k){ return { name: nm, rem: L.rem[k], legs: C.w[k], avg: tot.vol[k] ? fmt1(tot.pts[k] / tot.vol[k]) : null, turn: k === p }; }) };
     }
     function camSubmit(v) {
       if (!M) return false;
       var C = calc(); if (C.over) return false;
+      var L = C.legs[C.legs.length - 1]; if (!L.next || !mine(L.next.p)) return false;
       M.cur = C.legs.length - 1; edit = null; typed = String(v);
       commit();
       if (typed === '') return true;
@@ -4589,7 +4629,9 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       });
       var avg = M.names.map(function(x, p){ return vol[p] ? pts[p] / vol[p] : 0; });
       var rec = M.rec || 'tr-';
-      M.names.forEach(function(nm, p){   // meilleurs scores : uniquement à la validation, pour ne pas garder une erreur de saisie corrigée ensuite
+      M.names.forEach(function(nm, p){
+        if (!mine(p)) return;   // en ligne, chaque téléphone enregistre son propre joueur
+        // meilleurs scores : uniquement à la validation, pour ne pas garder une erreur de saisie corrigée ensuite
         var m = {}; if (best[p] > 0) m.volee = best[p]; if (co[p] >= 2) m.checkout = co[p]; if (vol[p] >= 3) m.avg = avg[p];
         try { Records.submit(rec + M.start, nm, m); } catch(e) {}
         try { if (typeof Suivi !== 'undefined' && Suivi && vol[p] >= 3 && avg[p] > 0) Suivi.addResult(nm, rec === 'tr-' ? 'comp' : 'jeu', { a: avg[p], n: vol[p] }); } catch(e) {}
@@ -4600,7 +4642,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       cb.onFinish(res);
     }
     function quit() {
-      if (!confirm('Abandonner ce match ? Il sera à rejouer depuis le début.')) return;
+      if (!confirm(M.net ? 'Quitter la partie en ligne ? Elle s\'arrête aussi pour votre adversaire.' : 'Abandonner ce match ? Il sera à rejouer depuis le début.')) return;
       var cb = cbs; teardown(true);
       cb.onQuit();
     }
@@ -4625,10 +4667,11 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       else if (a === 'cam') openCam();
       else if (a === 'snd') { Sound.setMuted(!Sound.muted()); b.textContent = sndLabel(); if (!Sound.muted()) Sound.speak('Son activé'); }
       else if (a === 'leg') { M.cur = parseInt(b.dataset.i, 10); edit = null; typed = ''; patch(); }
-      else if (a === 'bull') { M.bull = { leg: M.cur, starter: parseInt(b.dataset.p, 10) }; patch(); }
+      else if (a === 'bull') { setBull({ leg: M.cur, starter: parseInt(b.dataset.p, 10) }); patch(); netSend(); }
       else if (a === 'edit') {
         var r = parseInt(b.dataset.r, 10), p = parseInt(b.dataset.p, 10);
         var C = calc();
+        if (!mine(p)) { Records.toast('Seul ' + M.names[p] + ' peut corriger cette volée'); return; }
         if (C.over) { Records.toast('Annulez la fin du match (Retour) pour corriger une volée'); return; }
         if (edit && edit.r === r && edit.p === p && edit.leg === M.cur) { edit = null; typed = ''; }
         else {
@@ -4651,13 +4694,16 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       box = b; cbs = callbacks; prevLen = 0; typed = ''; edit = null;
       box.innerHTML = '<div class="tm-screen"><div class="tm-top"><div class="tm-bar"><button class="tm-quit" data-m="quit">✕ Quitter</button><div class="tm-title">' + esc(M.title) + '</div>' +
         (window.PDCCamera ? '<button class="tm-snd" data-m="cam" aria-label="Lecture en direct par la caméra">🎥</button>' : '') + '<button class="tm-snd" id="tm-snd" data-m="snd" aria-label="Son">' + sndLabel() + '</button></div>' +
-        '<div id="tm-cards"></div><div class="tm-tabs" id="tm-tabs"></div></div><div class="tm-body" id="tm-body"></div><div class="tm-foot" id="tm-foot"></div></div>';
+        '<div id="tm-cards"></div><div class="tm-tabs" id="tm-tabs"></div></div>' + (M.net ? '<div class="ol-bar" id="ol-bar"></div>' : '') + '<div class="tm-body" id="tm-body"></div><div class="tm-foot" id="tm-foot"></div></div>';
       box.onclick = onClick;
       kdBound = onKeydown; document.addEventListener('keydown', kdBound);
+      if (M.net && window.PDCOnline) window.PDCOnline.mountBar(el('ol-bar'));
       patch();
     }
 
     return {
+      netMerge: netMerge, netState: function(){ return M && M.net ? netState() : null; }, isOver: function(){ return !!(M && calc().over); }, finish: finish,
+      drop: function(){ if (M) teardown(true); },
       hasSaved: function(mid, key) {
         try {
           var s = JSON.parse(localStorage.getItem(key || KEY0));
@@ -4669,6 +4715,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         var need = Math.ceil(o.legsTarget / 2);
         M = { v: 1, mid: o.mid, title: o.title, names: o.names.slice(0, 4), start: o.startScore, dbl: !!o.doubleOut, need: need, first: o.starter ? (o.starter % Math.min(o.names.length, 4)) : 0,
           legs: [{ rows: [] }], bull: null, cur: 0, rec: o.rec || 'tr-', key: KEY };
+        if (o.net) M.net = { me: o.net.me, bn: 0 };
         mount(o.box, { onFinish: o.onFinish, onQuit: o.onQuit });
       },
       resume: function(b, mid, onFinish, onQuit, key) {
@@ -5499,6 +5546,27 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       render();
     }
 
+    // COPIE DE TEST : partie en ligne, pilotée par enligne.js.
+    var NKEY = 'pdc_online_match';
+    function onlineEnd(res) { result = res; if (res) res.net = true; setLive(false); render(); }
+    api.online = {
+      canResume: function(){ return PDCMatch.hasSaved('net', NKEY); },
+      busy: function(){ return live; },
+      start: function(o, cb) {
+        result = null;
+        PDCMatch.start({ box: liveBox, mid: 'net', key: NKEY, rec: 'x01-', names: o.names, startScore: o.game, doubleOut: o.dbl, legsTarget: o.legs, starter: o.first, net: { me: o.me },
+          title: 'En ligne · ' + o.game, onFinish: function(res){ onlineEnd(res); cb.onFinish(); }, onQuit: function(){ onlineEnd(null); cb.onQuit(); } });
+        window.PDCNav.show('play'); setLive(true);
+      },
+      resume: function(cb) {
+        result = null;
+        if (!PDCMatch.resume(liveBox, 'net', function(res){ onlineEnd(res); cb.onFinish(); }, function(){ onlineEnd(null); cb.onQuit(); }, NKEY)) return false;
+        window.PDCNav.show('play'); setLive(true); return true;
+      },
+      stop: function(){ PDCMatch.drop(); onlineEnd(null); },
+      match: PDCMatch
+    };
+
     // ----- Résultat -----
     function shareText() {
       var r = result, w = r.names[r.winner], others = r.names.filter(function(x, i){ return i !== r.winner; });
@@ -5560,11 +5628,12 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         if (PDCMatch.resume(liveBox, 'free', onFinish, onQuit, MKEY)) setLive(true);
         else { toast('Cette partie ne peut plus être reprise'); render(); }
       }
+      else if (a === 'rematch' && result.net && window.PDCOnline) window.PDCOnline.rematch();
       else if (a === 'rematch') {   // même partie, ordre décalé : un autre joueur commence
         var nm = result.names.slice(); nm.push(nm.shift());
         d.names = nm; saveDraft(); launch(nm, 0);
       }
-      else if (a === 'newgame') { result = null; render(); }
+      else if (a === 'newgame') { if (result && result.net && window.PDCOnline) window.PDCOnline.leave(); result = null; render(); }
       else if (a === 'wa') doShare(true);
       else if (a === 'share') doShare(false);
     });
@@ -6652,6 +6721,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       try { window.scrollTo(0, 0); } catch(e) {}
     }
     window.PDCNav = { show: show };
+    window.PDCPlay = Play; window.PDCRoster = PlayerRoster; window.PDCToast = Records.toast;   // COPIE DE TEST : utilisés par enligne.js
     window.PDCSpeak = Sound.speak;   // COPIE DE TEST : annonce de l'essai libre de la caméra
     Tournoi.onLive = syncBody; Play.onLive = syncBody;
     Tournoi.onSync = function(){ if (current === 'home') refreshHome(); };
@@ -6710,7 +6780,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   var meta = document.querySelector('meta[name="pdc-build"]'), cur = meta ? meta.getAttribute('content') : '';
   if (!cur || !window.fetch) return;
   var last = 0, waiting = '', timer = null;
-  function inMatch() { return document.body.classList.contains('live-match') || document.body.classList.contains('cam-on'); }
+  function inMatch() { return document.body.classList.contains('live-match') || document.body.classList.contains('cam-on') || document.body.classList.contains('net-on'); }
   function reloadFor(b) {
     try { if (sessionStorage.getItem('pdc_reload_for') === b) return; sessionStorage.setItem('pdc_reload_for', b); } catch(e) {}   // une seule tentative par version : pas de boucle
     var t = document.getElementById('toast');
@@ -6743,7 +6813,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
 if ('serviceWorker' in navigator) {
   (function(){
     var hadController = !!navigator.serviceWorker.controller, reloaded = false, pending = false;
-    function inMatch() { return document.body.classList.contains('live-match') || document.body.classList.contains('cam-on'); }
+    function inMatch() { return document.body.classList.contains('live-match') || document.body.classList.contains('cam-on') || document.body.classList.contains('net-on'); }
     function reloadNow() {
       if (reloaded) return;
       if (inMatch()) { pending = true; return; }   // jamais en plein match : on attend la fin
@@ -7070,7 +7140,30 @@ body.cam-on { overflow: hidden; }
   .cm-top { grid-column: 1 / -1; } .cm-view { grid-column: 1; grid-row: 2 / 5; min-height: 240px; } .cm-head, .cm-status, .cm-calib, .cm-play { grid-column: 2; } .cm-big { font-size: 2.6rem; }
 }
 </style>
+<style>
+/* COPIE DE TEST — partie en ligne */
+.ol-ov { position: fixed; inset: 0; z-index: 70; display: none; overflow: auto; background: var(--bg); color: var(--ink); font-family: var(--font-body); padding: calc(14px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+.ol-ov.show { display: block; } .ol-in { max-width: 520px; margin: 0 auto; }
+.ol-in .pg-title { margin-bottom: 10px; } .ol-close { float: right; } .ol-in .text-field { width: 100%; box-sizing: border-box; }
+.ol-code { font-family: var(--font-head); font-weight: 900; font-size: 2.8rem; letter-spacing: .16em; text-align: center; margin: 12px 0; user-select: all; }
+.ol-join { display: flex; gap: 8px; } .ol-join input { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .14em; font-weight: 700; } .ol-join button { flex: none; }
+.ol-stat { padding: 12px 14px; margin: 12px 0; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); line-height: 1.4; font-size: 0.92rem; }
+.ol-stat.err { border-color: var(--bust); } .ol-stat.ask { border-color: var(--gold); font-size: 1.05rem; }
+.ol-prev { position: relative; aspect-ratio: 4 / 3; border-radius: 16px; overflow: hidden; background: #000; margin-bottom: 8px; } .ol-prev video { width: 100%; height: 100%; object-fit: contain; }
+.ol-two { display: flex; gap: 8px; margin-top: 10px; } .ol-two button { flex: 1; min-height: 48px; }
+.ol-bar { flex: 0 0 auto; margin-top: 6px; }
+.ol-vid { position: relative; height: 104px; border-radius: 14px; overflow: hidden; background: #000; }
+.ol-vid video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.ol-vid .ol-self { position: absolute; right: 6px; bottom: 6px; width: 84px; height: 64px; border-radius: 8px; border: 1px solid rgba(255,255,255,.5); background: #000; }
+.ol-none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 10px 100px 10px 14px; color: #c9d3de; font-size: 0.82rem; }
+.ol-line { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 0.78rem; color: var(--ink-soft); } .ol-line span { flex: 1; } .ol-line span.bad { color: var(--bust); font-weight: 700; }
+.ol-line button { font: inherit; padding: 6px 10px; min-height: 36px; border-radius: 10px; border: 1px solid var(--line); background: none; color: var(--ink); cursor: pointer; }
+.tm-screen.net.away .ol-bar { flex: 3 1 0; min-height: 150px; display: flex; flex-direction: column; } .tm-screen.net.away .ol-vid { flex: 1; height: auto; min-height: 0; } .tm-screen.net.away .tm-body { flex: 1 1 0; }
+.cm-view .cm-remote { display: none; } .cm-remote.on { display: block; } .cm-view .cm-remote.on { inset: auto 6px 6px auto; width: 96px; height: 72px; border-radius: 8px; border: 1px solid rgba(255,255,255,.5); background: #000; z-index: 2; }
+.waiting .cm-view .cm-remote.on { inset: 0; width: 100%; height: 100%; border: 0; border-radius: 0; } .waiting .cm-darts, .waiting .cm-hint, .waiting .cm-play .cm-row { display: none; }
+</style>
 <script src="vision.js"></script>
 <script src="camera.js"></script>
+<script src="enligne.js"></script>
 </body>
 </html>
