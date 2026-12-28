@@ -14,3 +14,12 @@ window.PDC_PHOTO = {
            url: 'https://script.google.com/macros/s/AKfycbxMUiCJfXCTyPjBuWWSMBCkptB3trio5Nn7E6zRXSsXlywOHO7T2ROC6MiiDgy8k60/exec',
            code: 'pdcTest7K2m'
          };
+
+/* Partie en ligne (enligne.js) : les deux téléphones se trouvent grâce au serveur public et gratuit de PeerJS, puis se parlent directement.
+   iceServers : liste facultative de serveurs relais (TURN), utile si deux téléphones en 4G/5G n'arrivent pas à se joindre.
+   Attention, ce fichier est public : n'y mettre que des accès prévus pour cela. */
+window.PDC_ENLIGNE = {
+  iceServers: [],
+  // Salon du club (salon.js) : base du club, branche « salon » uniquement. Les scores de la copie de test restent locaux. Voir GUIDE-SALON.txt.
+  salonURL: 'https://pornic-darts-competition-default-rtdb.europe-west1.firebasedatabase.app'
+};

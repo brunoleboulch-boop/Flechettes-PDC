@@ -1,0 +1,20 @@
+SALON DU CLUB (copie de test) : OUVERTURE DANS FIREBASE
+=======================================================
+
+Le salon utilise la base Firebase du club, dans une branche à part nommée « salon ».
+Les records, les joueurs, les tournois et le suivi ne sont ni lus ni modifiés par le salon.
+
+Ouvrir le salon (une seule fois)
+  1. Choisir un code du club : 12 à 40 caractères, minuscules, chiffres et tirets uniquement, difficile à deviner.
+  2. Ouvrir firebase-rules-salon.json et remplacer PARTOUT « REMPLACER-PAR-LE-CODE-DU-CLUB » par ce code (4 endroits).
+     Ne jamais mettre le vrai code dans GitHub : le dépôt est public.
+  3. Console Firebase > Realtime Database > Règles : garder une copie des règles actuelles, coller le nouveau contenu, puis « Publier ».
+  4. Donner le code aux membres, ou utiliser « Inviter un membre » dans le salon.
+
+À savoir
+  - Le fichier contient les règles de l'application officielle V20.6, plus le salon. Si firebase-rules.json est republié plus tard
+    depuis la racine du dépôt, le salon se ferme : republier alors les règles avec le salon.
+  - Changer le code : le remplacer dans les règles et publier. Les anciens messages restent sous l'ancien code ; les effacer dans l'onglet
+    « Données », branche « salon ».
+  - Toute personne qui a le code peut lire et écrire dans le salon. Les messages s'effacent après sept jours.
+  - Supprimer un message : onglet « Données » > salon > code du club > messages.
