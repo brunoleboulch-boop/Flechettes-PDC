@@ -444,6 +444,56 @@
     }
     return end + 1.2;   // le flou agrandit un peu la fléchette
   }
+  // L'ombre d'une fléchette part de sa pointe : vue de dessous ou de côté, elle prolonge souvent le fût en ligne droite.
+  // On cherche donc l'endroit où l'axe cesse d'être « la cible en plus sombre » (ombre) pour devenir un objet : après la pointe,
+  // une partie fine (l'acier), puis le fût plus large, et une longueur totale plausible pour cette caméra.
+  // Renvoie { at : longueur d'ombre à retirer, alt : autre réponse presque aussi plausible, ou null }. Coefficients réglés sur des images simulées.
+  function unshade(cur, D, ax, ay, off, tip, tail, cam) {
+    var g = D.gain, ref = D.ref, n = Math.min(90, Math.floor(tail - tip - 25)), C = [], Q = [], W = [], t, k, c, o, x, y, none = { at: 0, alt: null };
+    if (n < 12) return none;
+    var far = tailShift(cam, tip * ax - off * ay, tip * ay + off * ax);
+    if (Math.sqrt(far[0] * far[0] + far[1] * far[1]) < 45) return none;   // vue trop de face : la longueur ne renseigne plus
+    var px = function (T, O) {
+      x = Math.round((T * ax - O * ay + HALF) * PX - 0.5); y = Math.round((T * ay + O * ax + HALF) * PX - 0.5);
+      return x < 12 || y < 12 || x >= S - 12 || y >= S - 12 ? -1 : y * S + x;
+    };
+    for (t = 0; t < n; t++) {
+      var u = [0, 0, 0], v = [0, 0, 0], m = 0, wide = 0, i;
+      for (k = -2; k <= 2; k++) {
+        for (o = -1; o <= 1; o++) {
+          i = 3 * px(tip + t + 0.3 * k, off + 0.6 * o); if (i < 0) continue;
+          for (c = 0; c < 3; c++) { u[c] += cur[i + c]; v[c] += ref[i + c] * g[c]; } m++;
+        }
+        for (o = -9; o <= 9; o++) { i = px(tip + t + 0.35 * k, off + o * 2 / 3); if (i >= 0 && D[i] > LO) wide += 2 / 15; }
+      }
+      if (!m) return none;
+      C.push(u.map(function (q) { return q / m; })); Q.push(v.map(function (q) { return q / m; })); W.push(wide);   // couleur vue, couleur de la cible vide, largeur changée (mm)
+    }
+    var A = [[0, 0, 0, 0, 0, 0]];   // sommes cumulées
+    for (t = 0; t < n; t++) {
+      var w = A[t].slice();
+      for (c = 0; c < 3; c++) { w[0] += C[t][c] * C[t][c]; w[1] += C[t][c] * Q[t][c]; w[2] += Q[t][c] * Q[t][c]; w[3 + c] += C[t][c]; }
+      A.push(w);
+    }
+    var mean = function (a, b) { a = Math.floor(Math.min(a, n - 3)); b = Math.floor(Math.min(Math.max(b, a + 1), n)); var q = 0; for (var e = a; e < b; e++) q += W[e]; return q / (b - a); };
+    var res = [], top = null;
+    for (var N = 0; N < n - 5; N = N ? N + 1 : 5) {
+      var P = tip + N, sh = tailShift(cam, P * ax - off * ay, P * ay + off * ax), L = Math.sqrt(sh[0] * sh[0] + sh[1] * sh[1]), st = Math.max(5, 0.25 * L);
+      var d = (tail - P - 1.4 * L) / (18.5 + 0.07 * L), sc = -0.5 * d * d;   // longueur attendue
+      sc += 2.6 * Math.min(1, mean(N + 1.1 * st, N + 1.7 * st + 2) / 6) - 4.5 * Math.max(0, mean(N + 0.3 * st, N + 0.8 * st) - 0.86);
+      if (N) {
+        var b = A[N], r = b[1] / (b[2] + 1); if (r > 0.95 || r < 0.25) continue;
+        // écart à « couleur de la cible x r » (ombre), comparé à l'écart à « couleur fixe » (objet)
+        var es = Math.max(0, b[0] - 2 * r * b[1] + r * r * b[2]) / 2400, eo = (b[0] - (b[3] * b[3] + b[4] * b[4] + b[5] * b[5]) / N) / 2400, jump = 0;
+        for (t = N; t < N + 5; t++) for (c = 0; c < 3; c++) { var z = C[t][c] - r * Q[t][c]; jump += z * z / 15; }
+        sc += -5.2 + 0.68 * (Math.max(-18, Math.min(18, eo - es)) - Math.min(18, es)) + 4.1 * Math.min(1, Math.sqrt(jump) / 31);
+      }
+      res.push([N, sc]); if (!top || sc > top[1]) top = [N, sc];
+    }
+    var alt = null;
+    res.forEach(function (q) { if (Math.abs(q[0] - top[0]) > 6 && q[1] > top[1] - 2 && (!alt || q[1] > alt[1])) alt = q; });
+    return { at: top[0], alt: alt ? alt[0] : null };
+  }
   // Cherche l'axe d'une fléchette dans la carte D et renvoie la pointe (mm). busy : pixels occupés par les fléchettes précédentes.
   function findDart(cur, D, cam, busy) {
     var g = D.gain, ref = D.ref, i, k, P = [], cx = 0, cy = 0, sw = 0;
@@ -526,9 +576,13 @@
       for (; e >= 0; e--) { if (occ[e] > 0.55) { last = e; miss = 0; } else if (++miss > 6) break; }
       tip = base + last;
     }
+    var tail = Math.max(tip + 30, best.dir > 0 ? best.t1 : -best.t0);
     tip = extend(cur, ref, g, ax, ay, off, tip);
+    var un = unshade(cur, D, ax, ay, off, tip, tail, cam), alt = null, raw = un.at > 5 ? [ax * tip - ay * off, ay * tip + ax * off] : null;
+    if (un.alt !== null) alt = [ax * (tip + un.alt) - ay * off, ay * (tip + un.alt) + ax * off];
+    tip += un.at;
     var X = ax * tip - ay * off, Y = ay * tip + ax * off;
-    return { x: X, y: Y, ax: ax, ay: ay, len: len, score: best.s, cs: best.cs, sl: best.sl };
+    return { x: X, y: Y, alt: alt, raw: raw, ax: ax, ay: ay, len: tail - tip, score: best.s, cs: best.cs, sl: best.sl };
   }
   // ---------- Suivi d'une partie ----------
   // o : { H (cible -> image vidéo), w, h (taille de la vidéo), zoom, onEvent(type, données) }
@@ -574,6 +628,7 @@
     if (++this.nsum < 3) return 'lecture';
     for (i = 0; i < v.length; i++) v[i] = this.sum[i] / 3;
     this.sum = null; this.nsum = 0; this.done = now;
+    this.shot = g;   // image analysée, pour qui voudrait la garder
     this.analyse(v, g, now);
     return 'pret';
   };
@@ -624,7 +679,8 @@
     var sc = scoreAt(q.x, q.y);
     this.count++; this.known.push(q);
     q.n = sc.n; q.m = sc.m; q.v = sc.v; q.l = sc.l;
-    q.sure = clear && wireDistance(q.x, q.y) > 1.8 && q.len > 38 && Math.abs(q.cs) > 0.8;
+    if (q.alt && scoreAt(q.alt[0], q.alt[1]).l === q.l) q.alt = null;
+    q.sure = clear && !q.alt && wireDistance(q.x, q.y) > 1.8 && q.len > 38 && Math.abs(q.cs) > 0.8;
     this.emit('dart', q);
   };
   function erase(D, d) {   // efface de la carte la bande occupée par une fléchette

@@ -1,5 +1,6 @@
 /* LECTURE EN DIRECT (copie de test) — écran caméra : calibrage, suivi des lancers, corrections, envoi du total dans le match.
-   Les calculs sont dans vision.js. Les images ne sont pas enregistrées. Elles restent sur le téléphone, sauf pendant une partie en ligne
+   Les calculs sont dans vision.js. Les images ne sont pas enregistrées, sauf si la case « Garder mes essais »
+   est cochée (elles restent alors sur le téléphone). Elles ne le quittent pas, sauf pendant une partie en ligne
    (enligne.js), où l'adversaire voit la cible en direct. */
 (function () {
   'use strict';
@@ -33,7 +34,9 @@
       '<div class="cm-calib" id="cm-calib"><div class="cm-lights" id="cm-lights"></div><div class="cm-tip" id="cm-tip"></div>' +
         '<label class="cm-zoom" id="cm-zoom" hidden>Zoom <input type="range" id="cm-zoom-r"></label>' +
         '<div class="cm-row"><button type="button" class="cm-btn" id="cm-find">Chercher la cible</button><button type="button" class="cm-btn" id="cm-turn">Tourner le 20</button></div>' +
-        '<button type="button" class="cm-btn cm-main" id="cm-go">Commencer</button></div>' +
+        '<button type="button" class="cm-btn cm-main" id="cm-go">Commencer</button>' +
+        '<label class="cm-auto"><input type="checkbox" id="cm-keep"> Garder mes essais sur ce téléphone pour améliorer la lecture</label>' +
+        '<div class="cm-stat" id="cm-keep-n"></div><div class="cm-row" id="cm-keep-row" hidden><button type="button" class="cm-btn" id="cm-keep-save">Enregistrer le fichier</button><button type="button" class="cm-btn" id="cm-keep-clear">Effacer</button></div></div>' +
       '<div class="cm-play" id="cm-play"><div class="cm-darts" id="cm-darts"></div>' +
         '<div class="cm-hint">Un appui : choisir la case. Double appui : passer à la case voisine.</div>' +
         '<div class="cm-row"><button type="button" class="cm-btn" id="cm-clear">Effacer la volée</button><button type="button" class="cm-btn cm-main" id="cm-ok">Valider</button></div>' +
@@ -46,8 +49,11 @@
     $('cm-find').addEventListener('click', function () { byHand = false; find(); });
     $('cm-turn').addEventListener('click', turn);
     $('cm-go').addEventListener('click', go);
+    $('cm-keep').addEventListener('change', function () { lset(K_KEEP, this.checked ? '1' : '0'); });
+    $('cm-keep-save').addEventListener('click', keepSave);
+    $('cm-keep-clear').addEventListener('click', keepClear);
     $('cm-ok').addEventListener('click', function () { validate(false); });
-    $('cm-clear').addEventListener('click', function () { darts = []; visitClosed = !!(tracker && tracker.count); status(visitClosed ? 'Volée effacée. Retirez les fléchettes : la suivante sera lue ensuite.' : 'Volée effacée : lancez.'); paint(); });
+    $('cm-clear').addEventListener('click', function () { visit = null; darts = []; visitClosed = !!(tracker && tracker.count); status(visitClosed ? 'Volée effacée. Retirez les fléchettes : la suivante sera lue ensuite.' : 'Volée effacée : lancez.'); paint(); });
     $('cm-auto').addEventListener('change', function () { lset(K_AUTO, this.checked ? '1' : '0'); });
     $('cm-zoom-r').addEventListener('input', function () { setZoom(parseFloat(this.value)); });
     $('cm-darts').addEventListener('click', function (e) { var b = e.target.closest('[data-d]'); if (b) tapDart(parseInt(b.dataset.d, 10)); });
@@ -231,12 +237,13 @@
   // ---------- Suivi de la partie ----------
   function go() {
     if (!H) return;
+    wakeAudio(); visit = null;
     lset(K_CAL, JSON.stringify({ H: H, w: video.videoWidth, h: video.videoHeight }));
     darts = []; visitClosed = false; setMode('play'); beginTrack(); refresh();
   }
   function setMode(m) {
     mode = m; clearTimeout(liveT); clearTimeout(tapT); tapI = -1; clearTimeout(timer); timer = null; tracker = null;
-    if (m === 'calib') { darts = []; byHand = false; lights(); $('cm-tip').innerHTML = 'Posez le téléphone sur un support stable, entre 1 m et 1,50 m de la cible, <b>en dessous ou sur le côté</b>, hors de la trajectoire des fléchettes. Retirez les fléchettes de la cible.'; if (stream) find(); }
+    if (m === 'calib') { darts = []; byHand = false; lights(); keepShow(); $('cm-tip').innerHTML = 'Posez le téléphone sur un support stable, entre 1 m et 1,50 m de la cible, <b>en dessous ou sur le côté</b>, hors de la trajectoire des fléchettes. Retirez les fléchettes de la cible.'; if (stream) find(); }
     box.classList.toggle('playing', m === 'play');
     paint(); buttons();
   }
@@ -268,7 +275,7 @@
     if (t === 'dart') {
       if (visitClosed || darts.length >= 3) return;
       if (d.late && darts.some(function (q) { return q.x == null; })) return;   // déjà ajoutée à la main
-      darts.push(d); stat(1, 0); beep(); paint();
+      darts.push(d); stat(1, 0); beep(); keepDart(d); paint();
       if (d.late) { status('Fléchette cachée retrouvée : ' + d.l + (d.sure ? '' : ' (à vérifier)'), d.sure ? 'ok' : 'warn'); return; }
       status(d.l === '0' ? 'Fléchette hors des cases : 0' : 'Fléchette ' + darts.length + ' : ' + d.l + (d.sure ? '' : ' (à vérifier)'), d.sure ? 'ok' : 'warn');
     } else if (t === 'retrait') status(darts.length < 3 && !visitClosed ? 'Retrait. S\'il manque une fléchette, enlevez d\'abord les autres et laissez-la une seconde.' : 'Retrait des fléchettes…');
@@ -280,6 +287,7 @@
         else if (auto() && editIdx < 0) validate(true);
         else status('Cible vide : vérifiez puis validez la volée.', 'warn');
       }
+      if (!visit || !darts.length) keepEmpty();
     } else if (t === 'gene') status('Cible cachée : la lecture reprendra quand elle sera dégagée.');
     else if (t === 'perdu') status('La cible n\'est plus reconnue. Le téléphone a peut-être bougé : touchez « Recalibrer ».', 'err');
   }
@@ -303,11 +311,13 @@
     if (api) {
       if (!api.submit(v)) { status('Ce total ne peut pas être enregistré. Corrigez la volée ou utilisez le pavé.', 'err'); return; }
       var n = api.state();
-      if (n && (n.over || n.pending)) { close(); return; }
+      if (n && (n.over || n.pending)) { keepEnd(); close(); return; }
     } else speak(String(v));
     last = { v: v, who: st && st.name };
+    keepEnd();
     darts = []; visitClosed = !fromTakeout && !!(tracker && tracker.count);   // validé à la main : on attend que la cible soit vide
     status((last.who ? last.who + ' : ' : 'Volée : ') + v + '. ' + (visitClosed ? 'Retirez les fléchettes.' : 'Au suivant.'), 'ok');
+    if (!fromTakeout && !visitClosed) keepEmpty();
     refresh();
   }
   // En ligne : l'état du match a pu changer sur l'autre téléphone.
@@ -315,14 +325,87 @@
     if (!isOpen) return;
     var st = api && api.state ? api.state() : null, w = !!(st && st.wait);
     if (api && (!st || st.over || st.pending)) { close(); return; }
-    if (waiting && !w) { darts = []; visitClosed = !!(tracker && tracker.count); if (mode === 'play') status(visitClosed ? 'À vous. Retirez d\'abord les fléchettes de la cible.' : 'À vous : lancez.', 'ok'); }
+    if (waiting && !w) { darts = []; visitClosed = !!(tracker && tracker.count); if (visitClosed) visit = null; else keepEmpty(); if (mode === 'play') status(visitClosed ? 'À vous. Retirez d\'abord les fléchettes de la cible.' : 'À vous : lancez.', 'ok'); }
     else if (w && !waiting) { darts = []; clearTimeout(tapT); tapI = -1; editIdx = -1; $('cm-edit').hidden = true; }
     waiting = w;
     if (w && mode === 'play') status('À ' + st.name + ' de lancer.');
     paint();
   }
   function speak(t) { try { if (window.PDCSpeak) window.PDCSpeak(t); } catch (e) {} }
-  function beep() { try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {} }
+  // « Dong » à chaque fléchette lue : une petite cloche synthétisée. Le bouton de son de l'application la coupe aussi.
+  var actx = null;
+  function wakeAudio() {   // à appeler depuis un appui : Chrome refuse le son avant
+    try { var AC = window.AudioContext || window.webkitAudioContext; if (!actx && AC) actx = new AC(); if (actx && actx.state === 'suspended') actx.resume(); } catch (e) {}
+  }
+  function beep() {
+    try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
+    if (ls('pdc_son_coupe') === '1') return;
+    wakeAudio();
+    try {
+      if (!actx) return;
+      var t = actx.currentTime + 0.01;
+      [[392, 0.5, 0.9], [784, 0.22, 0.6], [1078, 0.12, 0.35]].forEach(function (q) {
+        var o = actx.createOscillator(), v = actx.createGain();
+        o.type = 'sine'; o.frequency.value = q[0];
+        v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(q[1], t + 0.008); v.gain.exponentialRampToValueAtTime(0.0001, t + q[2]);
+        o.connect(v); v.connect(actx.destination); o.start(t); o.stop(t + q[2] + 0.05);
+      });
+    } catch (e) {}
+  }
+
+  // ---------- Essais gardés sur le téléphone (seulement si la case est cochée) ----------
+  // Pour chaque volée : l'image de la cible vide, une image après chaque fléchette, la case lue et la case finale.
+  // Rien n'est envoyé : le bouton « Enregistrer le fichier » crée un fichier que l'on transmet soi-même.
+  var K_KEEP = 'pdc_cam_essais', KEEP_MAX = 40, kdb = null, visit = null;
+  function keep() { return ls(K_KEEP) === '1'; }
+  function kStore(rw, fn) {
+    kdb = kdb || new Promise(function (ok, no) {
+      var q = indexedDB.open('pdc-cam-essais', 1);
+      q.onupgradeneeded = function () { q.result.createObjectStore('v', { keyPath: 'id' }); };
+      q.onsuccess = function () { ok(q.result); }; q.onerror = function () { kdb = null; no(q.error); };
+    });
+    return kdb.then(function (d) {
+      return new Promise(function (ok, no) { var t = d.transaction('v', rw), r = fn(t.objectStore('v')); t.oncomplete = function () { ok(r && r.result); }; t.onerror = t.onabort = function () { no(t.error); }; });
+    });
+  }
+  function shot() {   // image analysée (la cible et son bord seulement) en JPEG, avec le calibrage qui lui correspond
+    var g = tracker && tracker.shot; if (!g) return null;
+    var c = document.createElement('canvas'); c.width = g.img.width; c.height = g.img.height; c.getContext('2d').putImageData(g.img, 0, 0);
+    return { jpg: c.toDataURL('image/jpeg', 0.85), H: V.norm(V.mul([g.k, 0, -g.ox, 0, g.k, -g.oy, 0, 0, 1], tracker.H)) };
+  }
+  function keepEmpty() { visit = keep() ? { vide: shot(), lues: [] } : null; }
+  function keepDart(d) { if (visit && keep()) visit.lues.push({ img: shot(), l: d.l, x: d.x, y: d.y, sure: !!d.sure, late: !!d.late, alt: d.alt || null, raw: d.raw || null }); }
+  function keepEnd() {
+    var v = visit; visit = null;
+    if (!v || !v.lues.length || !keep()) return;
+    v.id = Date.now(); v.date = new Date().toISOString(); v.zoom = zoom; v.finales = darts.map(function (d) { return d.l; });
+    var b = document.querySelector('meta[name="pdc-build"]'); v.version = b ? b.content : '';
+    v.corrige = v.finales.join() !== v.lues.map(function (q) { return q.l; }).join();
+    kStore('readonly', function (s) { return s.getAll(); }).then(function (all) {   // place limitée : on retire d'abord les plus anciennes volées sans correction
+      var out = all.sort(function (a, c) { return a.corrige - c.corrige || a.id - c.id; }).slice(0, Math.max(0, all.length + 1 - KEEP_MAX));
+      return kStore('readwrite', function (s) { out.forEach(function (q) { s.delete(q.id); }); s.put(v); });
+    }).then(keepShow, function () { status('L\'essai n\'a pas pu être gardé : le téléphone manque peut-être de place.', 'warn'); });
+  }
+  function keepShow() {
+    if (!box) return;
+    $('cm-keep').checked = keep();
+    kStore('readonly', function (s) { return s.count(); }).then(function (n) {
+      $('cm-keep-n').textContent = n ? n + (n > 1 ? ' volées gardées sur ce téléphone' : ' volée gardée sur ce téléphone') : '';
+      $('cm-keep-row').hidden = !n;
+    }, function () {});
+  }
+  function keepSave() {
+    kStore('readonly', function (s) { return s.getAll(); }).then(function (all) {
+      var a = document.createElement('a'), u = URL.createObjectURL(new Blob([JSON.stringify({ format: 'essais-camera-1', volees: all })], { type: 'application/json' }));
+      a.href = u; a.download = 'essais-flechettes-' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+      status('Fichier enregistré dans les téléchargements du téléphone.', 'ok');
+    }, function () { status('Le fichier n\'a pas pu être créé.', 'err'); });
+  }
+  function keepClear() {
+    if (!confirm('Effacer toutes les volées gardées sur ce téléphone ?')) return;
+    kStore('readwrite', function (s) { return s.clear(); }).then(keepShow, keepShow);
+  }
 
   function paint() {
     if (!box) return;
@@ -357,7 +440,13 @@
   }
   function next(i) {
     var d = darts[i]; if (!d || d.x == null) { openEdit(i); return; }
-    if (!d.alts) { d.alts = V.neighbours(d.x, d.y, 4); d.ai = 0; d.alts.some(function (q, k) { if (q.l === d.l) { d.ai = k; return true; } return false; }); }
+    if (!d.alts) { d.alts = V.neighbours(d.x, d.y, 4); d.ai = 0;
+      [d.raw, d.alt].forEach(function (q) {   // l'autre pointe possible (ombre ou non) passe avant les cases voisines
+        if (!q) return;
+        var o = V.scoreAt(q[0], q[1]); d.alts = d.alts.filter(function (e, k) { return !k || e.l !== o.l; });
+        if (o.l !== d.alts[0].l) d.alts.splice(1, 0, o);
+      });
+      d.alts.some(function (q, k) { if (q.l === d.l) { d.ai = k; return true; } return false; }); }
     d.ai = (d.ai + 1) % d.alts.length;
     var q = d.alts[d.ai]; d.n = q.n; d.m = q.m; d.v = q.v; d.l = q.l;
     if (!d.fixed) stat(0, 1);
