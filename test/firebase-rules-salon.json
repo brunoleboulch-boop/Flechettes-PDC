@@ -1,0 +1,276 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "records": {
+      ".read": true,
+      "$game": {
+        ".validate": "$game === 'capital' || $game === 'x501t' || $game === 'x01-301' || $game === 'x01-501' || $game === 'x01-701' || $game === 'cricket' || $game === 'tr-301' || $game === 'tr-501' || $game === 'tr-701'",
+        "$player": {
+          ".validate": "$player.length > 0 && $player.length <= 40",
+          "$metric": {
+            ".write": "newData.exists() && (!data.exists() || (($metric === 'rounds' || $metric === 'legDarts' || $metric === 'darts') ? newData.child('v').val() < data.child('v').val() : newData.child('v').val() > data.child('v').val()))",
+            ".validate": "newData.hasChildren(['v', 'd', 'name']) && ($metric === 'score' || $metric === 'rounds' || $metric === 'volee' || $metric === 'legDarts' || $metric === 'checkout' || $metric === 'avg' || $metric === 'points' || $metric === 'darts')",
+            "v": {
+              ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= (($metric === 'volee' || $metric === 'avg') ? 180 : ($metric === 'checkout') ? 170 : ($metric === 'rounds') ? 100 : ($metric === 'legDarts' || $metric === 'darts') ? 300 : 5000)"
+            },
+            "d": {
+              ".validate": "newData.isString() && newData.val().length === 10"
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
+            },
+            "mb": {
+              ".validate": "newData.isString() && newData.val().length <= 200"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    },
+    "roster": {
+      ".read": true,
+      "players": {
+        "$p": {
+          ".write": "!data.exists() && newData.exists()",
+          ".validate": "$p.length > 0 && $p.length <= 40 && newData.hasChildren(['name'])",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "teams": {
+        "$t": {
+          ".write": "!data.exists() && newData.exists()",
+          ".validate": "$t.length > 0 && $t.length <= 40 && newData.hasChildren(['name', 'mb'])",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"
+          },
+          "mb": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "tournoi": {
+      ".read": true,
+      ".write": true,
+      "cfg": {
+        "j": {
+          ".validate": "newData.isString() && newData.val().length <= 12000"
+        },
+        "$other": {
+          ".validate": false
+        }
+      },
+      "ko": {
+        "j": {
+          ".validate": "newData.isString() && newData.val().length <= 4000"
+        },
+        "$other": {
+          ".validate": false
+        }
+      },
+      "con": {
+        "j": {
+          ".validate": "newData.isString() && newData.val().length <= 4000"
+        },
+        "$other": {
+          ".validate": false
+        }
+      },
+      "closed": {
+        ".validate": "newData.isString() && newData.val().length <= 30"
+      },
+      "res": {
+        "$id": {
+          ".validate": "$id.length > 0 && $id.length <= 16 && newData.hasChildren(['a', 'b', 'la', 'lb', 'win', 'lose'])",
+          "a": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "b": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "win": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "lose": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "la": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9"
+          },
+          "lb": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9"
+          },
+          "av": {
+            ".validate": "newData.isString() && newData.val().length <= 24"
+          },
+          "src": {
+            ".validate": "newData.isString() && newData.val().length <= 8"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "live": {
+        "$id": {
+          ".validate": "$id.length > 0 && $id.length <= 16 && newData.hasChildren(['by', 't'])",
+          "by": {
+            ".validate": "newData.isString() && newData.val().length <= 16"
+          },
+          "t": {
+            ".validate": "newData.isNumber()"
+          },
+          "a": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "b": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "$other": {
+        ".validate": false
+      }
+    },
+    "suivi": {
+      ".read": true,
+      "$player": {
+        ".validate": "$player.length > 0 && $player.length <= 40",
+        "name": {
+          ".write": "!data.exists() && newData.exists()",
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"
+        },
+        "obj": {
+          "$ctx": {
+            ".write": "newData.exists()",
+            ".validate": "($ctx === 'train' || $ctx === 'jeu' || $ctx === 'comp') && newData.isNumber() && newData.val() >= 1 && newData.val() <= 180"
+          }
+        },
+        "res": {
+          "$id": {
+            ".write": "!data.exists() && newData.exists()",
+            ".validate": "$id.length > 0 && $id.length <= 16 && newData.hasChildren(['k', 'd'])",
+            "k": {
+              ".validate": "newData.isString() && newData.val().length <= 12 && newData.val().matches(/^[a-z0-9-]+$/)"
+            },
+            "d": {
+              ".validate": "newData.isString() && newData.val().length === 10"
+            },
+            "v": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000"
+            },
+            "a": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 180"
+            },
+            "n": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000"
+            },
+            "o": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "salon": {
+      "$cle": {
+        ".read": "$cle === 'REMPLACER-PAR-LE-CODE-DU-CLUB'",
+        "membres": {
+          "$id": {
+            ".write": "$cle === 'REMPLACER-PAR-LE-CODE-DU-CLUB'",
+            ".validate": "$id.matches(/^[A-Z0-9]{16}$/) && newData.hasChildren(['n', 't', 'w', 'e'])",
+            "n": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 14"
+            },
+            "t": {
+              ".validate": "newData.isNumber() && newData.val() <= now"
+            },
+            "w": {
+              ".validate": "newData.isBoolean()"
+            },
+            "e": {
+              ".validate": "newData.val() === 'libre' || newData.val() === 'partie'"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "messages": {
+          "$m": {
+            ".write": "$cle === 'REMPLACER-PAR-LE-CODE-DU-CLUB' && ((!data.exists() && newData.exists()) || (data.exists() && !newData.exists() && data.child('t').val() < now - 604800000))",
+            ".validate": "$m.length <= 30 && newData.hasChildren(['i', 'n', 'x', 't'])",
+            "i": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16"
+            },
+            "n": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 14"
+            },
+            "x": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+            },
+            "t": {
+              ".validate": "newData.val() === now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "defis": {
+          "$id": {
+            ".write": "$cle === 'REMPLACER-PAR-LE-CODE-DU-CLUB'",
+            ".validate": "$id.matches(/^[A-Z0-9]{16}$/) && newData.hasChildren(['d', 'n', 'c', 'k', 'g', 't'])",
+            "d": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16"
+            },
+            "n": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 14"
+            },
+            "c": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9]{6}$/)"
+            },
+            "k": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9]{16}$/)"
+            },
+            "g": {
+              ".validate": "newData.val() === 301 || newData.val() === 501 || newData.val() === 701"
+            },
+            "t": {
+              ".validate": "newData.isNumber() && newData.val() <= now"
+            },
+            "r": {
+              ".validate": "newData.val() === true"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}
