@@ -7086,7 +7086,17 @@ body.pt-on .tm-title::after { content: ' 📷'; }
     window.addEventListener('online', flush);
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') flush(); });
   }
-  window.PDCPhoto = { active: active, volley: volley, flush: flush, refresh: refresh };
+  // Essais de la lecture en direct (camera.js) : même file d'attente et même dossier, avec leur propre accord.
+  function send(blob, info, max) {
+    return keys().then(function (ks) {
+      if (max && ks.length >= max) return;   // longtemps hors connexion : on n'encombre pas le téléphone
+      var meta = { v: 1, ts: new Date().toISOString(), build: BUILD, dev: devId() };
+      Object.keys(info).forEach(function (k) { meta[k] = info[k]; });
+      return put({ id: rid(), ts: Date.now(), meta: meta, blob: blob }).then(flush);
+    });
+  }
+  function status() { return keys().then(function (ks) { return { wait: ks.length, sent: sentCount(), err: lastErr }; }); }
+  window.PDCPhoto = { send: send, status: status, active: active, volley: volley, flush: flush, refresh: refresh };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
