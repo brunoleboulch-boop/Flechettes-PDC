@@ -749,7 +749,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261204-1800-test">
+<meta name="pdc-build" content="20261228-1700-test">
 </head>
 <body>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigation principale"><div class="bn-in">
@@ -790,6 +790,8 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         <b>Records</b><span>Podium, moyennes, 180, checkouts</span></button>
       <button class="home-tile t-grey" id="home-players"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c1.9.8 3 2.7 3 5.6"/></svg>
         <b>Joueurs</b><span>Joueurs et équipes du club</span></button>
+      <button class="home-tile t-blue pt-wide" id="home-cam" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3z"/></svg>
+        <b>Lecture en direct</b><span>Essayer la caméra qui lit les fléchettes, sans match</span></button>
       <button class="home-tile t-blue pt-wide" id="home-photo" type="button"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
         <b>Photos de test</b><span>Aider à entraîner la lecture automatique de la cible</span><em id="home-photo-note"></em></button>
       <button class="home-tile t-gold" id="home-sound"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16 9a4.5 4.5 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>
@@ -4523,9 +4525,32 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       patch();
       if (!wasEdit) photoAsk(cell.st, v);
     }
+    // COPIE DE TEST : lecture en direct par la caméra (camera.js). Elle envoie le total de chaque volée comme si on le tapait.
+    function camState() {
+      if (!M) return null;
+      var C = calc(), L = C.legs[C.legs.length - 1];
+      if (C.over) return { over: true };
+      if (L.pending || !L.next) return { pending: true };
+      var p = L.next.p, rem = L.rem[p];
+      return { name: M.names[p], rem: rem, dbl: M.dbl, out: M.dbl ? checkout(rem) : '' };
+    }
+    function camSubmit(v) {
+      if (!M) return false;
+      var C = calc(); if (C.over) return false;
+      M.cur = C.legs.length - 1; edit = null; typed = String(v);
+      commit();
+      if (typed === '') return true;
+      typed = ''; paintCell(); return false;
+    }
+    function openCam() {
+      var st = camState(); if (!st) return;
+      if (st.over || st.pending) { Records.toast(st.over ? 'Le match est terminé' : 'Désignez d\'abord qui commence la manche'); return; }
+      window.PDCCamera.open({ state: camState, submit: camSubmit });
+    }
     // COPIE DE TEST : après une volée validée, propose la photo de la cible (seulement si le joueur participe aux photos de test).
     function photoAsk(st, v) {
       try {
+        if (window.PDCCamera && window.PDCCamera.isOpen()) return;   // téléphone sur son support : pas de photo demandée
         if (window.PDCPhoto && window.PDCPhoto.active()) {
           window.PDCPhoto.volley({ kind: 'volee', res: st, game: String(M.start), mode: ((M.rec || 'tr-') === 'tr-' ? 'tournoi' : 'jeu'),
             darts: [], sum: v, label: 'Volée : ' + v }, function(){});
@@ -4595,6 +4620,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       else if (a === 'del') delDigit();
       else if (a === 'ok-visit') commit();
       else if (a === 'back') back();
+      else if (a === 'cam') openCam();
       else if (a === 'snd') { Sound.setMuted(!Sound.muted()); b.textContent = sndLabel(); if (!Sound.muted()) Sound.speak('Son activé'); }
       else if (a === 'leg') { M.cur = parseInt(b.dataset.i, 10); edit = null; typed = ''; patch(); }
       else if (a === 'bull') { M.bull = { leg: M.cur, starter: parseInt(b.dataset.p, 10) }; patch(); }
@@ -4613,7 +4639,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     function onKeydown(e) {
       if (!M || e.ctrlKey || e.metaKey || e.altKey) return;
       var t = e.target && e.target.tagName;
-      if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') return;
+      if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || document.body.classList.contains('cam-on')) return;
       if (/^[0-9]$/.test(e.key)) { e.preventDefault(); addDigit(e.key); }
       else if (e.key === 'Backspace') { e.preventDefault(); delDigit(); }
       else if (e.key === 'Enter') { e.preventDefault(); commit(); }
@@ -4622,7 +4648,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     function mount(b, callbacks) {
       box = b; cbs = callbacks; prevLen = 0; typed = ''; edit = null;
       box.innerHTML = '<div class="tm-screen"><div class="tm-top"><div class="tm-bar"><button class="tm-quit" data-m="quit">✕ Quitter</button><div class="tm-title">' + esc(M.title) + '</div>' +
-        '<button class="tm-snd" id="tm-snd" data-m="snd" aria-label="Son">' + sndLabel() + '</button></div>' +
+        (window.PDCCamera ? '<button class="tm-snd" data-m="cam" aria-label="Lecture en direct par la caméra">🎥</button>' : '') + '<button class="tm-snd" id="tm-snd" data-m="snd" aria-label="Son">' + sndLabel() + '</button></div>' +
         '<div id="tm-cards"></div><div class="tm-tabs" id="tm-tabs"></div></div><div class="tm-body" id="tm-body"></div><div class="tm-foot" id="tm-foot"></div></div>';
       box.onclick = onClick;
       kdBound = onKeydown; document.addEventListener('keydown', kdBound);
@@ -6624,6 +6650,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       try { window.scrollTo(0, 0); } catch(e) {}
     }
     window.PDCNav = { show: show };
+    window.PDCSpeak = Sound.speak;   // COPIE DE TEST : annonce de l'essai libre de la caméra
     Tournoi.onLive = syncBody; Play.onLive = syncBody;
     Tournoi.onSync = function(){ if (current === 'home') refreshHome(); };
     document.addEventListener('click', function(e){
@@ -6681,7 +6708,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   var meta = document.querySelector('meta[name="pdc-build"]'), cur = meta ? meta.getAttribute('content') : '';
   if (!cur || !window.fetch) return;
   var last = 0, waiting = '', timer = null;
-  function inMatch() { return document.body.classList.contains('live-match'); }
+  function inMatch() { return document.body.classList.contains('live-match') || document.body.classList.contains('cam-on'); }
   function reloadFor(b) {
     try { if (sessionStorage.getItem('pdc_reload_for') === b) return; sessionStorage.setItem('pdc_reload_for', b); } catch(e) {}   // une seule tentative par version : pas de boucle
     var t = document.getElementById('toast');
@@ -6714,7 +6741,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
 if ('serviceWorker' in navigator) {
   (function(){
     var hadController = !!navigator.serviceWorker.controller, reloaded = false, pending = false;
-    function inMatch() { return document.body.classList.contains('live-match'); }
+    function inMatch() { return document.body.classList.contains('live-match') || document.body.classList.contains('cam-on'); }
     function reloadNow() {
       if (reloaded) return;
       if (inMatch()) { pending = true; return; }   // jamais en plein match : on attend la fin
@@ -6989,5 +7016,52 @@ body.pt-on .tm-title::after { content: ' 📷'; }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
+<style>
+/* COPIE DE TEST — lecture en direct */
+body.cam-on { overflow: hidden; }
+.cm-ov { position: fixed; inset: 0; z-index: 8900; display: none; flex-direction: column; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom)); background: #12100c; color: #f7f3ea; font-family: var(--font-body, 'DM Sans', sans-serif); }
+.cm-ov.show { display: flex; }
+.cm-top { display: flex; align-items: center; gap: 8px; }
+.cm-title { flex: 1; text-align: center; font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 1rem; }
+.cm-title small { opacity: 0.7; font-weight: 500; }
+.cm-btn { min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid #4a4336; background: #262118; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.cm-btn:disabled { opacity: 0.4; }
+.cm-btn.on, .cm-main { background: #f0b429; border-color: #f0b429; color: #1a1405; }
+.cm-main { font-size: 1.1rem; font-weight: 800; }
+.cm-calib .cm-main { width: 100%; }
+.cm-head:empty { display: none; }
+.cm-who { font-weight: 700; font-size: 1.15rem; display: flex; justify-content: space-between; gap: 10px; }
+.cm-who small { font-weight: 600; color: #f0b429; }
+.cm-big { display: flex; gap: 10px; font-family: 'Outfit', sans-serif; font-weight: 800; font-size: clamp(2.8rem, 17vw, 5rem); line-height: 1; }
+.cm-big span { flex: 1; } .cm-big span + span { text-align: right; }
+.cm-big small { display: block; font-size: 0.85rem; font-weight: 600; opacity: 0.75; margin-bottom: 4px; }
+.cm-big .bust { color: #ff8a80; }
+.cm-view { position: relative; flex: 1; min-height: 120px; border-radius: 16px; overflow: hidden; background: #000; }
+.cm-view video, .cm-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cm-view video { object-fit: contain; }
+.cm-view canvas { touch-action: none; }
+.cm-status { min-height: 1.4em; font-size: 0.95rem; line-height: 1.35; text-align: center; }
+.cm-status.ok { color: #7ee2a8; } .cm-status.warn { color: #ffcf70; } .cm-status.err { color: #ff9d94; font-weight: 700; }
+.cm-tip { font-size: 0.88rem; line-height: 1.4; margin-bottom: 8px; }
+.cm-zoom { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-weight: 600; } .cm-zoom[hidden] { display: none; } .cm-zoom input { flex: 1; min-height: 32px; }
+.cm-row { display: flex; gap: 8px; margin-bottom: 8px; } .cm-row .cm-btn { flex: 1; }
+.cm-play { display: none; } .playing .cm-play { display: block; } .playing .cm-calib { display: none; }
+.cm-darts { display: flex; gap: 8px; margin-bottom: 8px; }
+.cm-dart { flex: 1; min-height: 72px; border-radius: 14px; border: 2px solid #2e7d4f; background: #17301f; color: inherit; font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 1.7rem; cursor: pointer; }
+.cm-dart small { display: block; font-size: 0.72rem; font-weight: 500; opacity: 0.8; }
+.cm-dart.doubt { border-color: #ff9100; background: #3a2609; } .cm-dart.none { border: 2px dashed #4a4336; background: none; } .cm-dart:disabled { opacity: 0.35; }
+.cm-auto { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 0.88rem; } .cm-auto input { width: 22px; height: 22px; flex: none; }
+.cm-stat { font-size: 0.78rem; opacity: 0.75; }
+.cm-edit { position: absolute; inset: 0; display: flex; align-items: flex-end; background: rgba(0,0,0,0.65); padding: 12px; } .cm-edit[hidden] { display: none; }
+.cm-ecard { width: 100%; max-width: 520px; margin: 0 auto; padding: 14px; border-radius: 18px; background: #1d1912; border: 1px solid #4a4336; } .cm-ecard > .cm-btn { width: 100%; }
+.cm-et { font-weight: 800; margin-bottom: 10px; }
+.cm-nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 8px; } .cm-nums .cm-btn { padding: 4px; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .cm-ov.show { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto 1fr; column-gap: 12px; overflow: auto; }
+  .cm-top { grid-column: 1 / -1; } .cm-view { grid-column: 1; grid-row: 2 / 5; min-height: 240px; } .cm-head, .cm-status, .cm-calib, .cm-play { grid-column: 2; } .cm-big { font-size: 2.6rem; }
+}
+</style>
+<script src="vision.js"></script>
+<script src="camera.js"></script>
 </body>
 </html>
