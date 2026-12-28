@@ -30,6 +30,16 @@
     return d;
   }
 
+  // Cases autour d'un point, de la plus proche à la plus éloignée (la première est la case lue) : sert à corriger une fléchette près d'un fil.
+  function neighbours(x, y, max) {
+    var out = [scoreAt(x, y)], seen = {}; seen[out[0].l] = 1;
+    for (var r = 0.5; r <= 25 && out.length < max; r += 0.5) for (var i = 0; i < 48 && out.length < max; i++) {
+      var s = scoreAt(x + r * Math.cos(i * Math.PI / 24), y + r * Math.sin(i * Math.PI / 24));
+      if (!seen[s.l]) { seen[s.l] = 1; out.push(s); }
+    }
+    return out;
+  }
+
   // ---------- Homographies (tableaux de 9 nombres, ligne par ligne) ----------
   function apply(H, x, y) {
     var w = H[6] * x + H[7] * y + H[8];
@@ -530,7 +540,7 @@
   }
   Tracker.prototype.reset = function () {
     this.prev = null; this.mask = null; this.vide = null; this.ref = null; this.busy = null; this.sum = null; this.nsum = 0;
-    this.count = 0; this.phase = 'init'; this.still = 0; this.done = false; this.odd = 0;
+    this.count = 0; this.known = []; this.phase = 'init'; this.still = 0; this.done = false; this.odd = 0;
   };
   Tracker.prototype.emit = function (t, d) { if (this.o.onEvent) this.o.onEvent(t, d || {}); };
   Tracker.prototype.moving = function (g) {   // part de la cible qui a bougé depuis l'image précédente
@@ -575,7 +585,7 @@
       v = this.view(g);
     }
     this.cam = cameraPose(this.H, this.o.w, this.o.h, this.o.zoom);
-    this.vide = this.ref = v; this.busy = null; this.count = 0; this.phase = 'jeu'; this.odd = 0;
+    this.vide = this.ref = v; this.busy = null; this.count = 0; this.known = []; this.phase = 'jeu'; this.odd = 0;
   };
   Tracker.prototype.analyse = function (v, g, now) {
     if (!this.vide) { this.empty(v, g); this.emit('vide', { first: true }); return; }
@@ -593,31 +603,47 @@
     if (this.count) {
       var F = diffMap(this.ref, this.vide), a = 0, b = 0;
       s.list.forEach(function (q) { q.px.forEach(function (p) { if (E[p] > HI) a++; if (F[p] > HI) b++; }); });
-      if (b > 1.5 * a) { this.ref = v; if (this.phase !== 'retrait') { this.phase = 'retrait'; this.emit('retrait'); } return; }
+      if (b > 1.5 * a) { this.ref = v; if (this.phase !== 'retrait') { this.phase = 'retrait'; this.emit('retrait'); } this.late(v, E); return; }
     }
-    if (this.phase === 'retrait') { this.ref = v; return; }
+    if (this.phase === 'retrait') { this.ref = v; this.late(v, E); return; }
     if (this.busy === null && this.count) { var f = diffMap(this.ref, this.vide); this.busy = f.map(function (q) { return q > HI ? 1 : 0; }); }
     var d = findDart(v, D, this.cam, this.busy);
     if (!d || d.score < 18) { if (s.big < 400) this.ref = v; return; }   // petite tache : reflet ou ombre, on l'intègre
     this.ref = v;
     var found = [d];
     // Deux fléchettes lancées coup sur coup : on efface la première de la carte et on cherche la seconde.
-    for (var i = 0; i < NP; i++) {
-      var x = (i % S + 0.5) / PX - HALF - d.x, y = (((i / S) | 0) + 0.5) / PX - HALF - d.y, t = x * d.ax + y * d.ay, o = Math.abs(y * d.ax - x * d.ay);
-      if (t > -12 && t < d.len + 30 && o < (t > 0.5 * d.len ? 26 : 6)) D[i] = 0;
-    }
+    erase(D, d);
     if (strong(D).big > 220) {
       var d2 = findDart(v, D, this.cam, this.busy);
       if (d2 && d2.score > 30 && d2.score > 0.45 * d.score && d2.len > 45 && Math.abs(d2.cs) > 0.85) found.push(d2);
     }
     this.busy = null;
-    found.forEach(function (q) {
-      this.count++;
-      var sc = scoreAt(q.x, q.y);
-      q.n = sc.n; q.m = sc.m; q.v = sc.v; q.l = sc.l;
-      q.sure = found.length === 1 && wireDistance(q.x, q.y) > 1.8 && q.len > 38 && Math.abs(q.cs) > 0.8;
-      this.emit('dart', q);
-    }, this);
+    found.forEach(function (q) { this.add(q, found.length === 1); }, this);
+  };
+  Tracker.prototype.add = function (q, clear) {
+    var sc = scoreAt(q.x, q.y);
+    this.count++; this.known.push(q);
+    q.n = sc.n; q.m = sc.m; q.v = sc.v; q.l = sc.l;
+    q.sure = clear && wireDistance(q.x, q.y) > 1.8 && q.len > 38 && Math.abs(q.cs) > 0.8;
+    this.emit('dart', q);
+  };
+  function erase(D, d) {   // efface de la carte la bande occupée par une fléchette
+    for (var i = 0; i < NP; i++) {
+      var x = (i % S + 0.5) / PX - HALF - d.x, y = (((i / S) | 0) + 0.5) / PX - HALF - d.y, t = x * d.ax + y * d.ay, o = Math.abs(y * d.ax - x * d.ay);
+      if (t > -12 && t < d.len + 30 && o < (t > 0.5 * d.len ? 26 : 6)) D[i] = 0;
+    }
+  }
+  // Pendant le retrait : une fléchette restée plantée et jamais lue était cachée par une autre. E : différence avec la cible vide.
+  Tracker.prototype.late = function (v, E) {
+    if (this.count >= 3) return;
+    var d = findDart(v, E, this.cam, null);
+    if (!d || d.score < 30 || d.len < 45 || Math.abs(d.cs) < 0.85) return;
+    var same = this.known.some(function (q) {   // déjà lue : même pointe, ou même axe
+      var x = d.x - q.x, y = d.y - q.y;
+      return Math.sqrt(x * x + y * y) < 5 || (Math.abs(y * q.ax - x * q.ay) < 4 && d.ax * q.ax + d.ay * q.ay > 0.97);
+    });
+    if (same) return;
+    d.late = true; this.add(d, true);
   };
   // Conseils de placement tirés du calibrage. angle : 0° = pile en face de la cible.
   function placement(H, w, h, zoom) {
@@ -626,7 +652,7 @@
       size: Math.min(Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2)), Math.sqrt(Math.pow(t[0] - u[0], 2) + Math.pow(t[1] - u[1], 2))) };
   }
 
-  var V = { ORDER: ORDER, R: R, SEG: SEG, scoreAt: scoreAt, wireDistance: wireDistance, apply: apply, inv: inv, mul: mul, norm: norm, fromPoints: fromPoints, findBoard: findBoard, refine: refine,
+  var V = { ORDER: ORDER, R: R, SEG: SEG, scoreAt: scoreAt, wireDistance: wireDistance, neighbours: neighbours, apply: apply, inv: inv, mul: mul, norm: norm, fromPoints: fromPoints, findBoard: findBoard, refine: refine,
     S: S, PX: PX, HALF: HALF, warp: warp, cameraPose: cameraPose, tailShift: tailShift, diffMap: diffMap, blobs: blobs, findDart: findDart, Tracker: Tracker, placement: placement };
   root.PDCVision = V;
   if (typeof module !== 'undefined' && module.exports) module.exports = V;

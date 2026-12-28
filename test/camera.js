@@ -6,7 +6,7 @@
   var K_CAL = 'pdc_cam_calib', K_AUTO = 'pdc_cam_auto', K_STAT = 'pdc_cam_stats', K_ZOOM = 'pdc_cam_zoom';
   var TICK = 110, HANDLES = [[0, -170, '20'], [170, 0, '6'], [0, 170, '3'], [-170, 0, '11']];
   var box = null, video = null, stream = null, track = null, timer = null, lock = null, api = null, isOpen = false, session = 0;
-  var H = null, tracker = null, darts = [], mode = 'calib', drag = -1, zoom = 1, last = null, busy = false, editIdx = -1, editMult = 1, visitClosed = false, starting = false;
+  var H = null, tracker = null, darts = [], mode = 'calib', drag = -1, zoom = 1, last = null, busy = false, editIdx = -1, editMult = 1, visitClosed = false, starting = false, byHand = false, liveT = null, tapT = null, tapI = -1;
   var cvF = document.createElement('canvas'), cvS = document.createElement('canvas'), roi = null;
 
   function $(id) { return document.getElementById(id); }
@@ -28,11 +28,12 @@
       '<div class="cm-head" id="cm-head"></div>' +
       '<div class="cm-view" id="cm-view"><video id="cm-video" playsinline muted autoplay></video><canvas id="cm-draw"></canvas></div>' +
       '<div class="cm-status" id="cm-status" role="status" aria-live="polite"></div>' +
-      '<div class="cm-calib" id="cm-calib"><div class="cm-tip" id="cm-tip"></div>' +
+      '<div class="cm-calib" id="cm-calib"><div class="cm-lights" id="cm-lights"></div><div class="cm-tip" id="cm-tip"></div>' +
         '<label class="cm-zoom" id="cm-zoom" hidden>Zoom <input type="range" id="cm-zoom-r"></label>' +
         '<div class="cm-row"><button type="button" class="cm-btn" id="cm-find">Chercher la cible</button><button type="button" class="cm-btn" id="cm-turn">Tourner le 20</button></div>' +
         '<button type="button" class="cm-btn cm-main" id="cm-go">Commencer</button></div>' +
       '<div class="cm-play" id="cm-play"><div class="cm-darts" id="cm-darts"></div>' +
+        '<div class="cm-hint">Un appui : choisir la case. Double appui : passer à la case voisine.</div>' +
         '<div class="cm-row"><button type="button" class="cm-btn" id="cm-clear">Effacer la volée</button><button type="button" class="cm-btn cm-main" id="cm-ok">Valider</button></div>' +
         '<label class="cm-auto"><input type="checkbox" id="cm-auto"> Valider tout seul quand les fléchettes sont retirées</label><div class="cm-stat" id="cm-stat"></div></div>' +
       '<div class="cm-edit" id="cm-edit" hidden></div>';
@@ -40,14 +41,14 @@
     video = $('cm-video');
     $('cm-close').addEventListener('click', close);
     $('cm-cal').addEventListener('click', function () { setMode('calib'); });
-    $('cm-find').addEventListener('click', find);
+    $('cm-find').addEventListener('click', function () { byHand = false; find(); });
     $('cm-turn').addEventListener('click', turn);
     $('cm-go').addEventListener('click', go);
     $('cm-ok').addEventListener('click', function () { validate(false); });
     $('cm-clear').addEventListener('click', function () { darts = []; visitClosed = !!(tracker && tracker.count); status(visitClosed ? 'Volée effacée. Retirez les fléchettes : la suivante sera lue ensuite.' : 'Volée effacée : lancez.'); paint(); });
     $('cm-auto').addEventListener('change', function () { lset(K_AUTO, this.checked ? '1' : '0'); });
     $('cm-zoom-r').addEventListener('input', function () { setZoom(parseFloat(this.value)); });
-    $('cm-darts').addEventListener('click', function (e) { var b = e.target.closest('[data-d]'); if (b) openEdit(parseInt(b.dataset.d, 10)); });
+    $('cm-darts').addEventListener('click', function (e) { var b = e.target.closest('[data-d]'); if (b) tapDart(parseInt(b.dataset.d, 10)); });
     $('cm-edit').addEventListener('click', onEdit);
     var c = $('cm-draw');
     c.addEventListener('pointerdown', onDown); c.addEventListener('pointermove', onMove);
@@ -91,7 +92,7 @@
     setTimeout(find, 500);   // le temps que la mise au point se fasse
   }
   function stopCam() {
-    session++; starting = false; clearTimeout(timer); timer = null;
+    session++; starting = false; clearTimeout(timer); timer = null; clearTimeout(liveT);
     if (stream) { var s = stream; stream = null; s.getTracks().forEach(function (t) { t.stop(); }); }
     track = null; if (video) video.srcObject = null;
     if (lock) { try { lock.release(); } catch (e) {} lock = null; }
@@ -131,8 +132,34 @@
         else if (H && refineAt(H)) { /* calage précédent encore bon */ }
         else { H = null; status('Cible non trouvée. Vérifiez qu\'elle est entière à l\'image et bien éclairée, puis touchez « Chercher la cible ».', 'warn'); }
       } catch (e) { status('Le calibrage a échoué (' + ((e && e.message) || 'erreur') + ').', 'err'); }
-      busy = false; draw(); buttons();
+      busy = false; draw(); buttons(); lights(); watch();
     }, 30);
+  }
+  // Pendant le calibrage, le placement est revérifié en continu : les voyants suivent quand on déplace le téléphone.
+  function watch() {
+    clearTimeout(liveT);
+    if (!isOpen || mode !== 'calib' || !stream) return;
+    liveT = setTimeout(function () {
+      if (!isOpen || mode !== 'calib' || !stream || drag >= 0 || busy || document.hidden) { watch(); return; }
+      if (H) { var ok = false; try { ok = refineAt(H); } catch (e) {} if (ok || byHand) { draw(); lights(); watch(); return; } }
+      if (byHand) { watch(); return; }
+      find();
+    }, 1200);
+  }
+  function lights() {
+    var L = [['Cible entière', 0], ['Taille', 0], ['Angle', 0]], w = video.videoWidth, h = video.videoHeight;
+    if (H && w) {
+      var p = place(), v = p.angle;
+      L[0][1] = p.whole ? 1 : 2; L[1][1] = p.small ? 2 : 1; L[2][1] = v < 18 || v > 52 ? 2 : 1; L[2][0] = 'Angle ' + Math.round(v) + '°';
+    }
+    $('cm-lights').innerHTML = L.map(function (q) { return '<span class="' + ['', 'ok', 'no'][q[1]] + '">' + ['○', '✓', '✕'][q[1]] + ' ' + q[0] + '</span>'; }).join('');
+  }
+  function place() {
+    var w = video.videoWidth, h = video.videoHeight, p = V.placement(H, w, h, zoom);
+    p.whole = true;
+    for (var i = 0; i < 24; i++) { var u = V.apply(H, 172 * Math.sin(i * Math.PI / 12), 172 * Math.cos(i * Math.PI / 12)); if (!(u[0] > 0 && u[1] > 0 && u[0] < w && u[1] < h)) p.whole = false; }
+    p.small = p.size < 0.3 * Math.min(1080, Math.min(w, h));
+    return p;
   }
   function refineAt(M) {
     var w = video.videoWidth, h = video.videoHeight, k = Math.min(1, 1000 / Math.max(w, h)), g = grab(cvF, 0, 0, w, h, k);
@@ -141,13 +168,14 @@
     return false;
   }
   function advise() {
-    var p = V.placement(H, video.videoWidth, video.videoHeight, zoom), t = [];
+    var p = place(), t = [];
+    if (!p.whole) t.push('La cible dépasse de l\'image : reculez ou recentrez le téléphone.');
     if (p.angle < 18) t.push('Le téléphone est trop en face : l\'ailette cachera la pointe. Placez-le plus bas ou plus sur le côté.');
     else if (p.angle > 52) t.push('Le téléphone est trop de biais : rapprochez-le un peu de l\'axe de la cible.');
-    if (p.size < 0.3 * Math.min(1080, Math.min(video.videoWidth, video.videoHeight))) t.push('La cible est petite à l\'image : approchez le téléphone ou zoomez.');
+    if (p.small) t.push('La cible est petite à l\'image : approchez le téléphone ou zoomez.');
     if (t.length) status(t.join(' '), 'warn'); else status('Cible trouvée. Vérifiez que les lignes suivent les fils et que le 20 est bien placé.', 'ok');
   }
-  function turn() { if (!H) return; var a = V.SEG * 2, c = Math.cos(a), s = Math.sin(a); H = V.norm(V.mul(H, [c, -s, 0, s, c, 0, 0, 0, 1])); draw(); }
+  function turn() { if (!H) return; byHand = true; var a = V.SEG * 2, c = Math.cos(a), s = Math.sin(a); H = V.norm(V.mul(H, [c, -s, 0, s, c, 0, 0, 0, 1])); draw(); }
   function defaultH() {
     var w = video.videoWidth, h = video.videoHeight, r = 0.36 * Math.min(w, h) / 170;
     return [r, 0, w / 2, 0, r, h / 2, 0, 0, 1];
@@ -159,7 +187,7 @@
   function pointer(e) { var r = $('cm-draw').getBoundingClientRect(), f = fit(); return { x: (e.clientX - r.left - f.x) / f.s, y: (e.clientY - r.top - f.y) / f.s, s: f.s }; }
   function onDown(e) {
     if (mode !== 'calib' || !stream || !video.videoWidth) return;
-    if (!H) { H = defaultH(); draw(); buttons(); status('Glissez les 4 points sur le bord extérieur des doubles 20, 6, 3 et 11.'); return; }
+    if (!H) { byHand = true; H = defaultH(); draw(); buttons(); status('Glissez les 4 points sur le bord extérieur des doubles 20, 6, 3 et 11.'); return; }
     var p = pointer(e), best = 1e9;
     HANDLES.forEach(function (q, i) { var u = V.apply(H, q[0], q[1]), d = Math.sqrt(Math.pow(u[0] - p.x, 2) + Math.pow(u[1] - p.y, 2)) * p.s; if (d < best) { best = d; drag = i; } });
     if (best > 44) { drag = -1; return; }
@@ -169,12 +197,12 @@
     if (drag < 0) return;
     var p = pointer(e), dst = HANDLES.map(function (q, i) { return i === drag ? [p.x, p.y] : V.apply(H, q[0], q[1]); });
     var n = V.fromPoints(HANDLES, dst);
-    if (n && n.every(isFinite)) { H = V.norm(n); draw(); }
+    if (n && n.every(isFinite)) { byHand = true; H = V.norm(n); draw(); }
   }
   function onUp() {
     if (drag < 0) return; drag = -1;
     if (!refineAt(H)) status('Continuez à placer les 4 points : bord extérieur des doubles 20, 6, 3 et 11.', 'warn');
-    draw();
+    draw(); lights();
   }
 
   // ---------- Dessin des fils et des fléchettes sur la vidéo ----------
@@ -204,8 +232,8 @@
     darts = []; visitClosed = false; setMode('play'); beginTrack();
   }
   function setMode(m) {
-    mode = m; clearTimeout(timer); timer = null; tracker = null;
-    if (m === 'calib') { darts = []; $('cm-tip').innerHTML = 'Posez le téléphone sur un support stable, à environ 1 m de la cible, <b>en dessous ou sur le côté</b>, hors de la trajectoire des fléchettes. Retirez les fléchettes de la cible.'; if (stream) find(); }
+    mode = m; clearTimeout(liveT); clearTimeout(tapT); tapI = -1; clearTimeout(timer); timer = null; tracker = null;
+    if (m === 'calib') { darts = []; byHand = false; lights(); $('cm-tip').innerHTML = 'Posez le téléphone sur un support stable, entre 1 m et 1,50 m de la cible, <b>en dessous ou sur le côté</b>, hors de la trajectoire des fléchettes. Retirez les fléchettes de la cible.'; if (stream) find(); }
     box.classList.toggle('playing', m === 'play');
     paint(); buttons();
   }
@@ -235,9 +263,11 @@
   function onEvent(t, d) {
     if (t === 'dart') {
       if (visitClosed || darts.length >= 3) return;
+      if (d.late && darts.some(function (q) { return q.x == null; })) return;   // déjà ajoutée à la main
       darts.push(d); stat(1, 0); beep(); paint();
+      if (d.late) { status('Fléchette cachée retrouvée : ' + d.l + (d.sure ? '' : ' (à vérifier)'), d.sure ? 'ok' : 'warn'); return; }
       status(d.l === '0' ? 'Fléchette hors des cases : 0' : 'Fléchette ' + darts.length + ' : ' + d.l + (d.sure ? '' : ' (à vérifier)'), d.sure ? 'ok' : 'warn');
-    } else if (t === 'retrait') status('Retrait des fléchettes…');
+    } else if (t === 'retrait') status(darts.length < 3 && !visitClosed ? 'Retrait. S\'il manque une fléchette, enlevez d\'abord les autres et laissez-la une seconde.' : 'Retrait des fléchettes…');
     else if (t === 'vide') {
       H = tracker.H;
       if (d.first) status('Prêt : lancez.', 'ok');
@@ -283,7 +313,10 @@
     var st = api && api.state ? api.state() : null, h = '';
     if (mode === 'play') {
       var rem = st && st.rem != null ? st.rem - sum() : null, bust = rem != null && (rem < 0 || (st.dbl && rem === 1) || (st.dbl && rem === 0 && darts.length && darts[darts.length - 1].m !== 2));
-      h = '<div class="cm-who">' + (st ? esc(st.name || '') : 'Essai libre') + (st && st.out && !darts.length ? '<small>' + esc(st.out) + '</small>' : '') + '</div>' +
+      if (st && st.players && st.players.length > 1) h = '<div class="cm-players">' + st.players.map(function (p) {
+        return '<div class="cm-pl' + (p.turn ? ' on' : '') + '"><b>' + esc(p.name) + '</b><span class="num">' + p.rem + '</span><small>' + (p.avg == null ? '&nbsp;' : 'moy. ' + esc(p.avg)) + '</small><small>' + p.legs + (p.legs > 1 ? ' manches' : ' manche') + '</small></div>';
+      }).join('') + '</div>';
+      h += '<div class="cm-who">' + (st ? esc(st.name || '') : 'Essai libre') + (st && st.out && !darts.length ? '<small>' + esc(st.out) + '</small>' : '') + '</div>' +
         '<div class="cm-big num"><span><small>Volée</small>' + sum() + '</span>' + (rem != null ? '<span class="' + (bust ? 'bust' : '') + '"><small>Reste</small>' + (bust ? 'BUST' : rem) + '</span>' : '') + '</div>';
       $('cm-darts').innerHTML = [0, 1, 2].map(function (i) {
         var d = darts[i];
@@ -298,6 +331,21 @@
   }
 
   // ---------- Correction d'une fléchette ----------
+  // Un appui ouvre le choix de la case ; un double appui passe à la case voisine la plus proche de la pointe lue.
+  function tapDart(i) {
+    clearTimeout(tapT);
+    if (tapI === i) { tapI = -1; next(i); return; }
+    tapI = i;
+    tapT = setTimeout(function () { tapI = -1; if (isOpen && mode === 'play') openEdit(i); }, darts[i] && darts[i].x != null ? 300 : 0);
+  }
+  function next(i) {
+    var d = darts[i]; if (!d || d.x == null) { openEdit(i); return; }
+    if (!d.alts) { d.alts = V.neighbours(d.x, d.y, 4); d.ai = 0; d.alts.some(function (q, k) { if (q.l === d.l) { d.ai = k; return true; } return false; }); }
+    d.ai = (d.ai + 1) % d.alts.length;
+    var q = d.alts[d.ai]; d.n = q.n; d.m = q.m; d.v = q.v; d.l = q.l;
+    if (!d.fixed) stat(0, 1);
+    d.fixed = true; paint(); status('Fléchette ' + (i + 1) + ' corrigée : ' + d.l + '. Double appui pour la case suivante.', 'ok');
+  }
   function openEdit(i) { if (i > darts.length || i > 2) return; editIdx = i; editMult = darts[i] && darts[i].m > 1 && darts[i].n !== 25 ? darts[i].m : 1; renderEdit(); }
   function renderEdit() {
     var e = $('cm-edit'), h = '<div class="cm-ecard"><div class="cm-et">Fléchette ' + (editIdx + 1) + '</div><div class="cm-row">';
@@ -333,7 +381,7 @@
   }
   function close(fromBack) {
     if (!isOpen) return;
-    isOpen = false; stopCam(); tracker = null; api = null;
+    isOpen = false; clearTimeout(tapT); tapI = -1; stopCam(); tracker = null; api = null;
     box.classList.remove('show'); document.body.classList.remove('cam-on');
     if (fromBack !== true) { try { if (history.state && history.state.pdcCam) history.back(); } catch (e) {} }
   }
