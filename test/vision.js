@@ -320,7 +320,7 @@
     var d2 = B[6] * B[6] - B[7] * B[7], n2 = -(B[0] * B[0] + B[3] * B[3] - B[1] * B[1] - B[4] * B[4]);
     var den = d1 * d1 + d2 * d2, f2 = (n1 * d1 + n2 * d2) / den;
     var sc = (B[0] * B[0] + B[3] * B[3] + B[1] * B[1] + B[4] * B[4]) / 2;
-    if (Math.sqrt(den) * f * f > 0.12 * sc && f2 > 0) f = Math.min(1.5 * f0, Math.max(0.7 * f0, Math.sqrt(f2)));
+    if (Math.sqrt(den) * f * f > 0.12 * sc && f2 > 0) f = Math.min(1.5 * f0, Math.max(0.5 * f0, Math.sqrt(f2)));
     var r1 = [B[0] / f, B[3] / f, B[6]], r2 = [B[1] / f, B[4] / f, B[7]], t = [B[2] / f, B[5] / f, B[8]];
     var len = function (a) { return Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); }, k = 2 / (len(r1) + len(r2));
     if (t[2] < 0) k = -k;
@@ -701,6 +701,119 @@
     if (same) return;
     d.late = true; this.add(d, true);
   };
+  // ---------- Plusieurs caméras autour de la même cible ----------
+  // De combien tourner le calibrage B pour que ses chiffres se superposent à ceux de A ? va, vb : vues redressées.
+  // Renvoie { turn : nombre de cases, sure } ; les anneaux rouges et verts n'autorisent que les nombres pairs.
+  function align(va, vb) {
+    var ring = function (v) {
+      var o = [], a, q;
+      for (q = 173; q <= 197; q += 2) {
+        var L = new Float32Array(720), m = 0, d = 0;
+        for (a = 0; a < 720; a++) {
+          var t = a * Math.PI / 360, i = 3 * (Math.round((HALF - q * Math.cos(t)) * PX - 0.5) * S + Math.round((HALF + q * Math.sin(t)) * PX - 0.5));
+          L[a] = v[i] + 2 * v[i + 1] + v[i + 2]; m += L[a] / 720;
+        }
+        for (a = 0; a < 720; a++) { L[a] -= m; d += L[a] * L[a]; }
+        d = Math.sqrt(d) || 1; for (a = 0; a < 720; a++) L[a] /= d;
+        o.push(L);
+      }
+      return o;
+    };
+    var A = ring(va), B = ring(vb), res = [];
+    for (var k = 0; k < 20; k += 2) {
+      var best = -1;
+      for (var e = -4; e <= 4; e++) {   // petit jeu : les chiffres en fil de fer sont un peu en avant de la cible
+        var c = 0;
+        A.forEach(function (L, n) { for (var a = 0; a < 720; a++) c += L[a] * B[n][(a + 36 * k + e + 720) % 720]; });
+        best = Math.max(best, c / A.length);
+      }
+      res.push([k, best]);
+    }
+    res.sort(function (x, y) { return y[1] - x[1]; });
+    return { turn: res[0][0], score: res[0][1], sure: res[0][1] > 0.15 && res[0][1] > 1.4 * res[1][1] };
+  }
+  function turned(H, k) { var a = k * SEG, c = Math.cos(a), s = Math.sin(a); return norm(mul(H, [c, -s, 0, s, c, 0, 0, 0, 1])); }
+
+  // Réunit les lectures d'une même fléchette. Chaque caméra voit la fléchette comme une droite tracée sur la cible, qui passe par la pointe :
+  // l'endroit où ces droites se croisent est donc la pointe, même si une ombre allonge la fléchette dans une des images.
+  function meet(L) {
+    var solve = function (Q) {
+      var a = 0, b = 0, c = 0, u = 0, v = 0;
+      Q.forEach(function (d) {
+        var w = d.wa, z = d.wp, xx = w * d.ax * d.ax + z * d.ay * d.ay, xy = (w - z) * d.ax * d.ay, yy = w * d.ay * d.ay + z * d.ax * d.ax;
+        a += xx; b += xy; c += yy; u += xx * d.x + xy * d.y; v += xy * d.x + yy * d.y;
+      });
+      var e = a * c - b * b; return { x: (c * u - b * v) / e, y: (a * v - b * u) / e };
+    };
+    var cost = function (p, d) { var x = p.x - d.x, y = p.y - d.y, l = x * d.ax + y * d.ay, o = y * d.ax - x * d.ay; return Math.min(9, l * l * d.wa) + Math.min(9, o * o * d.wp); };
+    var Q = L.map(function (d) { return { x: d.x, y: d.y, ax: d.ax, ay: d.ay, wp: 1 / 1.7, wa: d.sure ? 1 / 12 : 1 / 60 }; }), best = null;
+    var test = function (set) { var p = solve(set), k = 0; Q.forEach(function (d) { k += cost(p, d); }); if (!best || k < best.cost) best = { x: p.x, y: p.y, cost: k }; };
+    test(Q);
+    if (Q.length > 2) for (var i = 0; i < Q.length; i++) for (var j = 0; j < i; j++) test([Q[i], Q[j]]);
+    else if (Q.length === 2) Q.forEach(function (d) { test([d]); });
+    best.off = Q.map(function (d) { var x = best.x - d.x, y = best.y - d.y; return Math.abs(y * d.ax - x * d.ay); });   // écart de chaque droite
+    best.far = Q.filter(function (d) { var l = (best.x - d.x) * d.ax + (best.y - d.y) * d.ay; return l * l * d.wa > 6; }).length;   // caméras dont la pointe était ailleurs sur la droite
+    return best;
+  }
+  // n : nombre de caméras ; onEvent : mêmes événements qu'un Tracker. add(caméra, type, données, heure) puis tick(heure) régulièrement.
+  function Fusion(n, onEvent) { this.n = n; this.emit = onEvent; this.eye = []; for (var i = 0; i < n; i++) this.eye.push({ ok: true, fresh: false, empty: false, count: 0 }); this.groups = []; this.phase = 'init'; this.count = 0; this.clearAt = 0; }
+  Fusion.WAIT = 1300;
+  Fusion.prototype.live = function () { return this.eye.filter(function (e) { return e.ok; }).length; };
+  Fusion.prototype.add = function (i, t, d, now) {
+    var e = this.eye[i], me = this;
+    if (t === 'perdu') { e.ok = false; this.emit('perdu', { eye: i, left: this.live() }); return; }
+    if (t === 'gene') { this.emit('gene', { eye: i }); return; }
+    e.ok = true;
+    if (t === 'vide') {
+      e.fresh = e.empty = true; e.count = 0;
+      if (d.first && this.phase !== 'init') return;
+      if (this.phase === 'init') { if (this.eye.every(function (q) { return q.empty || !q.ok; })) { this.phase = 'jeu'; this.emit('vide', { first: true }); } }
+      else if (this.groups.length && !this.clearAt) this.clearAt = now;
+      this.tick(now); return;
+    }
+    e.empty = false;
+    if (t === 'retrait') { if (this.phase === 'jeu' && this.groups.length) { this.phase = 'retrait'; this.emit('retrait', {}); } return; }
+    if (t !== 'dart' || !e.fresh) return;   // cette caméra en est encore à la volée précédente
+    e.count++;
+    var best = null;
+    this.groups.forEach(function (g) {
+      if (g.L.some(function (q) { return q.eye === i; })) return;
+      var m = meet(g.L.concat([d])), k = m.cost / (g.L.length + 1);
+      if (m.off.every(function (o) { return o < 5; }) && Math.sqrt(Math.pow(m.x - d.x, 2) + Math.pow(m.y - d.y, 2)) < 45 && (!best || k < best.k)) best = { g: g, k: k };
+    });
+    d.eye = i;
+    if (best) best.g.L.push(d); else { if (this.clearAt || (d.late && this.groups.length >= 3)) return; best = { g: { L: [d], t: now, late: d.late } }; this.groups.push(best.g); }
+    this.show(best.g, now); this.tick(now);
+  };
+  Fusion.prototype.show = function (g, now) {
+    var need = Math.min(2, this.live()), n = g.L.length;
+    if (!g.out && n < this.live() && now - g.t < (n >= need ? 350 : Fusion.WAIT)) return;
+    if (!g.out && n < 2 && this.live() > 2) { g.dead = true; return; }   // vue par une seule caméra sur trois : une ombre ou un reflet
+    var m = n > 1 ? meet(g.L) : g.L[0];
+    g.weak = n < this.live() && (n < 2 || m.far > 0);
+    if (!g.out && this.count >= 3) {   // déjà trois : une lecture bien partagée remplace la plus fragile
+      var w = g.weak ? null : this.groups.filter(function (q) { return q.out && q.weak && !q.out.fixed; })[0];
+      if (!w) return;
+      g.out = w.out; w.out = null; w.dead = true;
+    }
+    var s = scoreAt(m.x, m.y), agree = n > 1 && m.off.filter(function (o) { return o < 2.5; }).length > 1 && m.far < n - 1;
+    var d = g.out || {}, was = d.l;
+    d.x = m.x; d.y = m.y; d.n = s.n; d.m = s.m; d.v = s.v; d.l = s.l; d.cams = n; d.late = !!g.late;
+    d.sure = agree && wireDistance(m.x, m.y) > 1.2; d.alt = null; d.raw = null; d.alts = null;
+    if (!g.out) { g.out = d; this.count++; this.emit('dart', d); } else if (!d.fixed && was !== d.l) this.emit('precise', d);
+  };
+  Fusion.prototype.tick = function (now) {
+    var me = this;
+    this.groups.forEach(function (g) { if (!g.out && !g.dead) me.show(g, now); });
+    if (!this.clearAt) return;
+    var busy = this.eye.filter(function (e) { return e.ok && e.count && !e.empty; }).length;
+    if (busy && now - this.clearAt < 2500) return;
+    if (busy > this.live() / 2) { this.clearAt = 0; return; }   // la plupart voient encore des fléchettes : une caméra s'est trompée
+    this.clearAt = 0; this.groups = []; this.count = 0; this.phase = 'jeu';
+    this.eye.forEach(function (e) { e.fresh = !e.count || e.empty; });
+    this.emit('vide', {});
+  };
+
   // Conseils de placement tirés du calibrage. angle : 0° = pile en face de la cible.
   function placement(H, w, h, zoom) {
     var c = cameraPose(H, w, h, zoom), a = apply(H, -170, 0), b = apply(H, 170, 0), t = apply(H, 0, -170), u = apply(H, 0, 170);
@@ -709,7 +822,7 @@
   }
 
   var V = { ORDER: ORDER, R: R, SEG: SEG, scoreAt: scoreAt, wireDistance: wireDistance, neighbours: neighbours, apply: apply, inv: inv, mul: mul, norm: norm, fromPoints: fromPoints, findBoard: findBoard, refine: refine,
-    S: S, PX: PX, HALF: HALF, warp: warp, cameraPose: cameraPose, tailShift: tailShift, diffMap: diffMap, blobs: blobs, findDart: findDart, Tracker: Tracker, placement: placement };
+    S: S, PX: PX, HALF: HALF, warp: warp, cameraPose: cameraPose, tailShift: tailShift, diffMap: diffMap, blobs: blobs, findDart: findDart, Tracker: Tracker, Fusion: Fusion, meet: meet, align: align, turned: turned, placement: placement };
   root.PDCVision = V;
   if (typeof module !== 'undefined' && module.exports) module.exports = V;
 })(typeof window !== 'undefined' ? window : globalThis);

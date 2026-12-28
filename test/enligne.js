@@ -427,7 +427,7 @@
   window.PDCOnline = {
     host: function (key, vs) { return fromSalon(true, '', key, vs); }, join: function (code, key) { return fromSalon(false, code, key); },
     findCode: findCode, openWith: function (code) { openHome(code); }, status: function () { return inMatch ? 'match' : (S ? (S.names ? 'fin' : 'wait') : ''); }, name: name, setName: function (n) { lset(K_NAME, cleanName(n)); }, game: function () { return opts().game; },
-    changed: changed, mountBar: mountBar, rematch: rematch, leave: function () { leave(); hide(); }, showRemote: showRemote, camStream: function () { return S && camOn ? cam : null; } };
+    changed: changed, mountBar: mountBar, rematch: rematch, leave: function () { leave(); hide(); }, showRemote: showRemote, changeCam: function () { if (S && cam) { stopCam(); startCam(); } }, camStream: function () { return S && camOn ? cam : null; } };
   function init() { var t = document.getElementById('home-online'); if (t) t.addEventListener('click', function () { openHome(''); }); note(); fromLink(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

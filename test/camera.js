@@ -4,12 +4,28 @@
 (function () {
   'use strict';
   var V = window.PDCVision;
-  var K_CAL = 'pdc_cam_calib', K_AUTO = 'pdc_cam_auto', K_STAT = 'pdc_cam_stats', K_ZOOM = 'pdc_cam_zoom';
+  var K_CAL = 'pdc_cam_calib', K_AUTO = 'pdc_cam_auto', K_STAT = 'pdc_cam_stats', K_ZOOM = 'pdc_cam_zoom', K_CALS = 'pdc_cam_calibs', K_PICK = 'pdc_cam_choix';
   var TICK = 110, HANDLES = [[0, -170, '20'], [170, 0, '6'], [0, 170, '3'], [-170, 0, '11']];
   var CAM = { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } };
+  // Jusqu'à trois caméras : video, stream, track, H, zoom, byHand, tracker et roi sont ceux de l'œil courant (voir within).
   var box = null, video = null, stream = null, track = null, timer = null, lock = null, api = null, isOpen = false, session = 0;
   var H = null, tracker = null, darts = [], mode = 'calib', drag = -1, zoom = 1, last = null, busy = false, editIdx = -1, editMult = 1, visitClosed = false, waiting = false, starting = false, byHand = false, liveT = null, tapT = null, tapI = -1;
   var cvF = document.createElement('canvas'), cvS = document.createElement('canvas'), roi = null;
+  var KEYS = ['video', 'stream', 'track', 'H', 'zoom', 'byHand', 'tracker', 'roi'], eyes = [], eye = null, shown = null, fusion = null, seen = [], cams = [];
+
+  function newEye(pick) { return { pick: pick || '', video: null, stream: null, track: null, H: null, zoom: 1, byHand: false, tracker: null, roi: null, base: 1, err: '', label: '', turned: false, aligned: false }; }
+  function save() { eye.video = video; eye.stream = stream; eye.track = track; eye.H = H; eye.zoom = zoom; eye.byHand = byHand; eye.tracker = tracker; eye.roi = roi; }
+  function load(e) { eye = e; video = e.video; stream = e.stream; track = e.track; H = e.H; zoom = e.zoom; byHand = e.byHand; tracker = e.tracker; roi = e.roi; }
+  // Exécute fn comme si la caméra e était la seule, puis revient à la précédente.
+  function within(e, fn) {
+    if (e === eye) return fn();
+    var p = eye; save(); load(e);
+    try { return fn(); } finally { save(); load(p); }
+  }
+  function each(fn) { eyes.slice().forEach(function (e, i) { within(e, function () { fn(e, i); }); }); }
+  function multi() { return eyes.length > 1; }
+  function nameOf(e) { return 'Caméra ' + (eyes.indexOf(e) + 1); }
+  function count() { return fusion ? fusion.count : (tracker ? tracker.count : 0); }   // fléchettes encore dans la cible
 
   function $(id) { return document.getElementById(id); }
   function ls(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -28,9 +44,10 @@
       '<div class="cm-top"><button type="button" class="cm-btn" id="cm-close">✕ Fermer</button><div class="cm-title">Lecture en direct <small>essai</small></div>' +
         '<button type="button" class="cm-btn" id="cm-cal">Recalibrer</button></div>' +
       '<div class="cm-head" id="cm-head"></div>' +
-      '<div class="cm-view" id="cm-view"><video id="cm-video" playsinline muted autoplay></video><canvas id="cm-draw"></canvas><video id="cm-remote" class="cm-remote" playsinline muted autoplay></video></div>' +
+      '<div class="cm-view" id="cm-view"><video id="cm-video" playsinline muted autoplay></video><canvas id="cm-draw"></canvas><div class="cm-tabs" id="cm-tabs" hidden></div><video id="cm-remote" class="cm-remote" playsinline muted autoplay></video></div>' +
       '<div class="cm-status" id="cm-status" role="status" aria-live="polite"></div>' +
       '<div class="cm-calib" id="cm-calib"><div class="cm-lights" id="cm-lights"></div><div class="cm-tip" id="cm-tip"></div>' +
+        '<div class="cm-pick" id="cm-pick" hidden><label>Caméra <select id="cm-sel"></select></label><button type="button" class="cm-btn" id="cm-add">+ Ajouter une caméra</button><button type="button" class="cm-btn" id="cm-del">Retirer</button></div>' +
         '<label class="cm-zoom" id="cm-zoom" hidden>Zoom <input type="range" id="cm-zoom-r"></label>' +
         '<div class="cm-row"><button type="button" class="cm-btn" id="cm-find">Chercher la cible</button><button type="button" class="cm-btn" id="cm-turn">Tourner le 20</button></div>' +
         '<button type="button" class="cm-btn cm-main" id="cm-go">Commencer</button>' +
@@ -42,17 +59,24 @@
         '<label class="cm-auto"><input type="checkbox" id="cm-auto"> Valider tout seul quand les fléchettes sont retirées</label><div class="cm-stat" id="cm-stat"></div></div>' +
       '<div class="cm-edit" id="cm-edit" hidden></div>';
     document.body.appendChild(box);
-    video = $('cm-video');
+    var P = []; try { P = JSON.parse(ls(K_PICK)) || []; } catch (e) {}
+    eyes = (Array.isArray(P) && P.length ? P.slice(0, 3) : ['']).map(newEye);
+    eyes.forEach(addVideo); shown = eyes[0]; load(eyes[0]); constrain(); face();
+    $('cm-tabs').addEventListener('click', function (e) { var b = e.target.closest('[data-eye]'); if (b) show(eyes[parseInt(b.dataset.eye, 10)]); });
+    $('cm-sel').addEventListener('change', function () { choose(this.value); });
+    $('cm-add').addEventListener('click', addCam);
+    $('cm-del').addEventListener('click', dropCam);
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', function () { if (isOpen) listCams(); });
     $('cm-close').addEventListener('click', close);
     $('cm-cal').addEventListener('click', function () { setMode('calib'); });
-    $('cm-find').addEventListener('click', function () { byHand = false; find(); });
+    $('cm-find').addEventListener('click', function () { byHand = false; eye.aligned = false; find(); });
     $('cm-turn').addEventListener('click', turn);
     $('cm-go').addEventListener('click', go);
     $('cm-keep').addEventListener('change', function () { lset(K_SEND, this.checked ? '1' : '0'); if (!this.checked) visit = null; keepShow(); });
     $('cm-keep-save').addEventListener('click', keepSave);
     $('cm-keep-clear').addEventListener('click', keepClear);
     $('cm-ok').addEventListener('click', function () { validate(false); });
-    $('cm-clear').addEventListener('click', function () { visit = null; darts = []; visitClosed = !!(tracker && tracker.count); status(visitClosed ? 'Volée effacée. Retirez les fléchettes : la suivante sera lue ensuite.' : 'Volée effacée : lancez.'); paint(); });
+    $('cm-clear').addEventListener('click', function () { visit = null; darts = []; visitClosed = !!count(); status(visitClosed ? 'Volée effacée. Retirez les fléchettes : la suivante sera lue ensuite.' : 'Volée effacée : lancez.'); paint(); });
     $('cm-auto').addEventListener('change', function () { lset(K_AUTO, this.checked ? '1' : '0'); });
     $('cm-zoom-r').addEventListener('input', function () { setZoom(parseFloat(this.value)); });
     $('cm-darts').addEventListener('click', function (e) { var b = e.target.closest('[data-d]'); if (b) tapDart(parseInt(b.dataset.d, 10)); });
@@ -66,58 +90,183 @@
       if (document.visibilityState === 'hidden') stopCam(); else startCam();
     });
   }
-  function status(t, cls) { var s = $('cm-status'); s.textContent = t || ''; s.className = 'cm-status' + (cls ? ' ' + cls : ''); }
+  function status(t, cls) { if (mode === 'calib' && eye !== shown) return; var s = $('cm-status'); s.textContent = t || ''; s.className = 'cm-status' + (cls ? ' ' + cls : ''); }
 
   // ---------- Caméra ----------
-  function startCam() {
-    if (stream || starting) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { status('Ce navigateur ne donne pas accès à la caméra. Ouvrez l\'application dans Chrome.', 'err'); return; }
-    var id = ++session; starting = true;
-    status('Ouverture de la caméra…');
-    var shared = window.PDCOnline && window.PDCOnline.camStream();   // partie en ligne : une seule ouverture de la caméra pour la lecture et pour l'envoi
-    (shared ? Promise.resolve(shared.clone()) : navigator.mediaDevices.getUserMedia(CAM)).then(function (s) {
-      starting = false;
-      if (id !== session || !isOpen) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
-      stream = s; track = s.getVideoTracks()[0]; video.srcObject = s;
-      track.addEventListener('ended', function () { if (stream === s) { stopCam(); status('La caméra s\'est arrêtée. Fermez puis rouvrez cet écran.', 'err'); } });
-      wake(); setupZoom();
-      return video.play().then(ready, ready);
-    }).catch(function (e) {
-      starting = false;
-      if (id !== session) return;
-      var n = e && e.name;
-      status(n === 'NotAllowedError' ? 'Caméra refusée. Dans Chrome, touchez l\'icône à gauche de l\'adresse, puis Autorisations, et autorisez la caméra.' :
-        (n === 'NotFoundError' ? 'Aucune caméra trouvée sur cet appareil.' : 'La caméra est indisponible (' + (n || 'erreur') + '). Fermez les autres applications qui l\'utilisent.'), 'err');
+  // Caméra 1 : aussi celle des parties en ligne (enligne.js lit CAM). « ideal » : si elle n'est plus branchée, le navigateur en prend une autre.
+  function constrain() {
+    var v = CAM.video, id = eyes[0].pick, big = !multi();
+    delete v.facingMode; delete v.deviceId;
+    if (id) v.deviceId = { ideal: id }; else v.facingMode = { ideal: 'environment' };
+    v.width = { ideal: big ? 1920 : 1280 }; v.height = { ideal: big ? 1080 : 720 };
+  }
+  function addVideo(e, i) {
+    if (!i) { e.video = $('cm-video'); return; }
+    var v = document.createElement('video'); v.muted = true; v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.className = 'off';
+    $('cm-view').insertBefore(v, $('cm-draw')); e.video = v;
+  }
+  function savePick() { lset(K_PICK, JSON.stringify(eyes.map(function (e) { return e.pick; }))); }
+  function openEye(e, i) {
+    var md = navigator.mediaDevices, shared = !i && window.PDCOnline && window.PDCOnline.camStream();   // partie en ligne : une seule ouverture de la caméra pour la lecture et pour l'envoi
+    if (shared) return Promise.resolve(shared.clone());
+    if (!i) return md.getUserMedia(CAM);
+    var c = function (w, h) { return { audio: false, video: { deviceId: { exact: e.pick }, width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 15 } } }; };
+    return md.getUserMedia(c(1280, 720)).catch(function (er) {   // plusieurs caméras sur le même câble USB : une image plus petite passe parfois
+      if (er && er.name === 'NotReadableError') return md.getUserMedia(c(640, 480));
+      throw er;
     });
   }
-  function ready() {
-    if (!isOpen || !stream) return;
-    if (!video.videoWidth) { setTimeout(ready, 150); return; }
-    var saved = null; try { saved = JSON.parse(ls(K_CAL)); } catch (e) {}
-    if (H && saved && (saved.w !== video.videoWidth || saved.h !== video.videoHeight)) H = null;
-    if (mode === 'play') { beginTrack(); return; }
-    if (!H && saved && saved.w === video.videoWidth && saved.h === video.videoHeight && Array.isArray(saved.H) && saved.H.length === 9) H = saved.H;
-    setTimeout(find, 500);   // le temps que la mise au point se fasse
+  function startCam() {
+    if (starting || eyes.every(function (e) { return (e === eye ? stream : e.stream) || e.err; })) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { status('Ce navigateur ne donne pas accès à la caméra. Ouvrez l\'application dans Chrome.', 'err'); return; }
+    var id = ++session, bad = ''; starting = true;
+    status('Ouverture de la caméra…');
+    save();
+    eyes.reduce(function (p, e, i) {   // l'une après l'autre : certains appareils refusent deux ouvertures simultanées
+      return p.then(function () {
+        if (id !== session || !isOpen || e.stream || e.err) return;
+        return openEye(e, i).then(function (s) {
+          if (id !== session || !isOpen) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+          within(e, function () {
+            stream = s; track = s.getVideoTracks()[0]; video.srcObject = s; e.label = track.label || '';
+            try { e.real = track.getSettings().deviceId || ''; } catch (er) { e.real = ''; }
+            setupZoom();
+          });
+          s.getVideoTracks()[0].addEventListener('ended', function () { lost(e, s); });
+          return e.video.play().then(function () {}, function () {}).then(function () { return size(e, id, 40); });
+        }).catch(function (er) {
+          if (id !== session) return;
+          var n = er && er.name;
+          var m = n === 'NotAllowedError' ? 'Caméra refusée. Dans Chrome, touchez l\'icône à gauche de l\'adresse, puis Autorisations, et autorisez la caméra.' :
+            (n === 'NotFoundError' || n === 'OverconstrainedError' ? (i ? nameOf(e) + ' n\'est plus branchée.' : 'Aucune caméra trouvée sur cet appareil.') :
+              (i ? nameOf(e) + ' ne s\'ouvre pas en même temps que les autres (' + (n || 'erreur') + '). Essayez une autre prise USB, sans multiprise.' : 'La caméra est indisponible (' + (n || 'erreur') + '). Fermez les autres applications qui l\'utilisent.'));
+          e.err = i ? m : ''; bad = bad || m;
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      if (id !== session || !isOpen) return;
+      starting = false; wake(); listCams();
+      each(function (e) { if (!stream) return; H = recall(e); });
+      if (mode === 'play') beginTrack();
+      else if (stream) setTimeout(function () { if (id !== session) return; find(); if (bad) status(bad, 'err'); }, 500);   // le temps que la mise au point se fasse
+      if (bad) status(bad, 'err');
+      tabs();
+    });
   }
+  function size(e, id, n) {   // attend la première image
+    if (e.video.videoWidth || !n || id !== session) return;
+    return new Promise(function (ok) { setTimeout(ok, 150); }).then(function () { return size(e, id, n - 1); });
+  }
+  // Dernier calibrage de cette caméra, s'il a été fait dans la même définition d'image
+  function recall(e) {
+    var w = video.videoWidth, h = video.videoHeight, c = null;
+    var good = function (q) { return q && q.w === w && q.h === h && Array.isArray(q.H) && q.H.length === 9; };
+    if (H && e.w === w && e.h === h) return H;
+    e.w = w; e.h = h;
+    try { c = JSON.parse(ls(K_CALS))[e.pick || '-']; } catch (er) {}
+    if (!good(c) && !e.pick) { try { c = JSON.parse(ls(K_CAL)); } catch (er) {} }
+    if (!good(c)) return null;
+    e.turned = !!c.turned; return c.H;
+  }
+  function lost(e, s) {
+    var on = e === eye ? stream : e.stream; if (on !== s) return;
+    if (!multi()) { stopCam(); status('La caméra s\'est arrêtée. Fermez puis rouvrez cet écran.', 'err'); return; }
+    within(e, function () { shut(); tracker = null; H = null; });
+    e.err = nameOf(e) + ' est débranchée.'; tabs();
+    if (mode === 'play') { if (seen.indexOf(e) >= 0 && fusion) fusion.add(seen.indexOf(e), 'perdu', {}, performance.now()); else status(e.err + ' Touchez « Recalibrer ».', 'err'); }
+    else status(e.err, 'err');
+  }
+  function shut() { if (stream) { var s = stream; stream = null; s.getTracks().forEach(function (t) { t.stop(); }); } track = null; if (video) video.srcObject = null; }
   function stopCam() {
     session++; starting = false; clearTimeout(timer); timer = null; clearTimeout(liveT);
-    if (stream) { var s = stream; stream = null; s.getTracks().forEach(function (t) { t.stop(); }); }
-    track = null; if (video) video.srcObject = null;
+    each(function (e) { shut(); e.err = ''; });
     if (lock) { try { lock.release(); } catch (e) {} lock = null; }
   }
+
+  // ---------- Choix des caméras ----------
+  var INNER = /facing|face |avant|arri[eè]re|integrated|int[ée]gr|built-?in|facetime/i;   // caméras propres au téléphone ou à l'ordinateur
+  function outer(label) { return !!label && !INNER.test(label); }
+  function listCams() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    navigator.mediaDevices.enumerateDevices().then(function (L) {
+      var f = 0, b = 0;
+      cams = L.filter(function (d) { return d.kind === 'videoinput' && d.deviceId; }).map(function (d, i) {
+        var t = (d.label || 'Caméra ' + (i + 1)).replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, ''), out = outer(d.label);
+        if (/front|avant/i.test(t) && !out) { f++; t = 'Avant' + (f > 1 ? ' ' + f : ''); } else if (/back|arri/i.test(t) && !out) { b++; t = 'Arrière' + (b > 1 ? ' ' + b : ''); }
+        return { id: d.deviceId, name: t, out: out };
+      });
+      picker();
+      if (mode === 'calib' && !starting) {   // une caméra débranchée vient d'être rebranchée
+        var back = eyes.filter(function (e, i) { return i && e.err && !e.tried && cams.some(function (c) { return c.id === e.pick; }); });
+        if (back.length) { back.forEach(function (e) { e.err = ''; e.tried = true; }); startCam(); }
+      }
+    }, function () {});
+  }
+  function idOf(e) { return e.pick && cams.some(function (c) { return c.id === e.pick; }) && !(e === eyes[0] && e.real && e.real !== e.pick) ? e.pick : (e.real || e.pick); }
+  function free(e) { return cams.filter(function (c) { return !eyes.some(function (q) { return q !== e && idOf(q) === c.id; }); }); }
+  function picker() {
+    if (!box) return;
+    var L = free(shown), more = eyes.length < 3 && free(null).some(function (c) { return c.out; });
+    $('cm-pick').hidden = !(cams.length > 1 || multi());
+    var id = idOf(shown), h = L.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === id ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('');
+    if (!L.some(function (c) { return c.id === id; })) h = '<option value="" selected>Non branchée</option>' + h;
+    $('cm-sel').innerHTML = h;
+    $('cm-add').hidden = !more; $('cm-del').hidden = shown === eyes[0];
+  }
+  function tabs() {
+    if (!box) return; save();
+    $('cm-tabs').hidden = !multi();
+    $('cm-tabs').innerHTML = eyes.map(function (e, i) {
+      var k = e.err || !e.stream ? 2 : (e.H && !e.moved && (!i || e.turned || e.aligned) ? 1 : 0);
+      return '<button type="button" data-eye="' + i + '" class="' + (e === shown ? 'on' : '') + '" aria-pressed="' + (e === shown) + '">Caméra ' + (i + 1) + ' ' + ['○', '✓', '✕'][k] + '</button>';
+    }).join('');
+  }
+  function face() { eyes.forEach(function (e) { e.video.classList.toggle('off', e !== shown); }); }
+  function show(e) {
+    if (!e || e === shown || busy) return;
+    drag = -1; save(); shown = e; load(e); face(); picker(); tabs();
+    if (mode === 'calib') {
+      if (track) setupZoom(); else $('cm-zoom').hidden = true;
+      lights(); buttons();
+      if (e.err) status(e.err, 'err'); else if (H) { advise(); watch(); } else find();
+    }
+    draw();
+  }
+  function choose(id) {
+    if (!id || starting || busy) { picker(); return; }
+    shut(); H = null; byHand = false; tracker = null; eye.pick = id; eye.err = ''; eye.tried = false; eye.real = ''; eye.turned = eye.aligned = false; eye.w = 0;
+    if (eye === eyes[0]) { eyes.forEach(function (q) { q.aligned = false; }); constrain(); if (window.PDCOnline && window.PDCOnline.changeCam) window.PDCOnline.changeCam(); }
+    savePick(); draw(); lights(); buttons(); startCam();
+  }
+  function addCam() {
+    var c = free(null).filter(function (q) { return q.out; })[0];
+    if (!c || eyes.length > 2 || starting || busy) return;
+    var e = newEye(c.id); addVideo(e, eyes.length); eyes.push(e); constrain(); savePick();
+    drag = -1; save(); shown = e; load(e); face(); tabs(); picker(); lights(); buttons(); draw(); startCam();
+  }
+  function dropCam() {
+    if (eye !== shown || shown === eyes[0] || starting || busy) return;
+    var e = eye; shut(); eyes.splice(eyes.indexOf(e), 1); e.video.remove(); constrain(); savePick();
+    shown = eyes[0]; load(shown); face(); tabs(); picker(); lights(); buttons(); draw();
+    if (track) setupZoom(); else $('cm-zoom').hidden = true;
+    if (stream) find();
+  }
   function wake() { try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { lock = l; }, function () {}); } catch (e) {} }
+  function zoomKey() { return K_ZOOM + (eye.pick ? '_' + eye.pick : ''); }
   function setupZoom() {
     var c = {}; try { c = track.getCapabilities ? track.getCapabilities() : {}; } catch (e) {}
-    var z = c.zoom, r = $('cm-zoom-r'); $('cm-zoom').hidden = !(z && z.max > z.min); zoom = 1;
-    if (!z || !(z.max > z.min)) return;
+    var z = c.zoom, r = $('cm-zoom-r'), has = !!(z && z.max > z.min), ui = eye === shown; zoom = 1; eye.base = 1;
+    if (has && z.min >= 10) { eye.base = z.min; z = { min: 1, max: z.max / eye.base, step: (z.step || 1) / eye.base }; }   // webcams USB : zoom en pour cent (100 à 500)
+    if (ui) $('cm-zoom').hidden = !has;
+    if (!has) return;
     var lo = Math.max(1, z.min), hi = Math.min(4, z.max);
-    r.min = lo; r.max = hi; r.step = z.step || 0.1;
-    var v = parseFloat(ls(K_ZOOM)); v = v >= lo && v <= hi ? v : lo;
-    r.value = v; applyZoom(v);
+    var v = parseFloat(ls(zoomKey())); v = v >= lo && v <= hi ? v : lo;
+    if (ui) { r.min = lo; r.max = hi; r.step = z.step || 0.1; r.value = v; }
+    applyZoom(v);
   }
-  function applyZoom(v) { zoom = v; try { track.applyConstraints({ advanced: [{ zoom: v }] }).catch(function () {}); } catch (e) {} }
+  function applyZoom(v) { zoom = v; try { track.applyConstraints({ advanced: [{ zoom: v * eye.base }] }).catch(function () {}); } catch (e) {} }
   var zt = null;
-  function setZoom(v) { applyZoom(v); lset(K_ZOOM, String(v)); H = null; draw(); clearTimeout(zt); zt = setTimeout(find, 700); }
+  function setZoom(v) { applyZoom(v); lset(zoomKey(), String(v)); H = null; eye.aligned = false; draw(); clearTimeout(zt); zt = setTimeout(find, 700); }
 
   // Copie une zone de la vidéo dans un canvas ; position dans l'image = k * position dans la vidéo - (ox, oy)
   function grab(cv, x, y, w, h, k) {
@@ -135,13 +284,42 @@
     busy = true; status('Recherche de la cible…');
     setTimeout(function () {
       try {
-        var w = video.videoWidth, h = video.videoHeight, k = Math.min(1, 1000 / Math.max(w, h)), g = grab(cvF, 0, 0, w, h, k), b = V.findBoard(g.img);
-        if (b && b.quality > 0.75 && b.resid <= 1.6) { H = scaleH(b.H, 1 / k); advise(b.quality); }
-        else if (H && refineAt(H)) { /* calage précédent encore bon */ }
-        else { H = null; status('Cible non trouvée. Vérifiez qu\'elle est entière à l\'image et bien éclairée, puis touchez « Chercher la cible ».', 'warn'); }
+        if (locate()) { orient(); advise(); }
+        else status('Cible non trouvée. Vérifiez qu\'elle est entière à l\'image et bien éclairée, puis touchez « Chercher la cible ».', 'warn');
       } catch (e) { status('Le calibrage a échoué (' + ((e && e.message) || 'erreur') + ').', 'err'); }
-      busy = false; draw(); buttons(); lights(); watch();
+      busy = false; draw(); buttons(); lights(); tabs(); watch();
     }, 30);
+  }
+  function locate() {
+    var w = video.videoWidth, h = video.videoHeight, k = Math.min(1, 1000 / Math.max(w, h)), g = grab(cvF, 0, 0, w, h, k), b = V.findBoard(g.img), old = H;
+    if (b && b.quality > 0.75 && b.resid <= 1.6) {
+      H = scaleH(b.H, 1 / k); eye.aligned = false;
+      if (old && eye.turned) {   // le 20 a été placé à la main : la nouvelle recherche garde cette orientation
+        var u = V.apply(V.mul(V.inv(old), H), 0, -100);
+        H = V.turned(H, -2 * Math.round(Math.atan2(u[0], -u[1]) / V.SEG / 2));
+      }
+      return true;
+    }
+    if (H && refineAt(H)) return true;   // calage précédent encore bon
+    H = null; return false;
+  }
+  // Caméras 2 et 3 : le 20 est placé tout seul, en superposant les chiffres sur ceux de la caméra 1.
+  function flat() {
+    var w = video.videoWidth, h = video.videoHeight, k = Math.min(1, 1280 / Math.max(w, h)), g = grab(cvF, 0, 0, w, h, k);
+    return V.warp(g.img, scaleH(H, k), new Uint8Array(3 * V.S * V.S), 0, 0);
+  }
+  function orient() {
+    if (eye === eyes[0] || eye.turned || eye.aligned || !H) return;
+    var ref = within(eyes[0], function () { return stream && H ? flat() : null; }); if (!ref) return;
+    var a = V.align(ref, flat());
+    if (a.sure) { H = V.turned(H, a.turn); eye.aligned = true; }
+  }
+  function others() {   // les caméras qui ne sont pas à l'écran se calent aussi
+    each(function (e) {
+      if (e === shown || !stream || !video.videoWidth) return;
+      try { if (!(H && refineAt(H)) && !byHand) locate(); orient(); } catch (er) {}
+    });
+    buttons(); tabs();
   }
   // Pendant le calibrage, le placement est revérifié en continu : les voyants suivent quand on déplace le téléphone.
   function watch() {
@@ -149,7 +327,8 @@
     if (!isOpen || mode !== 'calib' || !stream) return;
     liveT = setTimeout(function () {
       if (!isOpen || mode !== 'calib' || !stream || drag >= 0 || busy || document.hidden) { watch(); return; }
-      if (H) { var ok = false; try { ok = refineAt(H); } catch (e) {} if (ok || byHand) { draw(); lights(); watch(); return; } }
+      if (multi()) others();
+      if (H) { var ok = false; try { ok = refineAt(H); if (ok) orient(); } catch (e) {} if (ok || byHand) { draw(); lights(); watch(); return; } }
       if (byHand) { watch(); return; }
       find();
     }, 1200);
@@ -158,10 +337,11 @@
     var L = [['Cible entière', 0], ['Taille', 0], ['Angle', 0]], w = video.videoWidth, h = video.videoHeight;
     if (H && w) {
       var p = place(), v = p.angle;
-      L[0][1] = p.whole ? 1 : 2; L[1][1] = p.small ? 2 : 1; L[2][1] = v < 18 || v > 52 ? 2 : 1; L[2][0] = 'Angle ' + Math.round(v) + '°';
+      L[0][1] = p.whole ? 1 : 2; L[1][1] = p.small ? 2 : 1; L[2][1] = v < 18 || v > steep() ? 2 : 1; L[2][0] = 'Angle ' + Math.round(v) + '°';
     }
     $('cm-lights').innerHTML = L.map(function (q) { return '<span class="' + ['', 'ok', 'no'][q[1]] + '">' + ['○', '✓', '✕'][q[1]] + ' ' + q[0] + '</span>'; }).join('');
   }
+  function steep() { return outer(eye.label) ? 72 : 52; }   // caméras fixées autour de la cible : elles la voient plus de biais
   function place() {
     var w = video.videoWidth, h = video.videoHeight, p = V.placement(H, w, h, zoom);
     p.whole = true;
@@ -176,14 +356,17 @@
     return false;
   }
   function advise() {
-    var p = place(), t = [];
-    if (!p.whole) t.push('La cible dépasse de l\'image : reculez ou recentrez le téléphone.');
-    if (p.angle < 18) t.push('Le téléphone est trop en face : l\'ailette cachera la pointe. Placez-le plus bas ou plus sur le côté.');
-    else if (p.angle > 52) t.push('Le téléphone est trop de biais : rapprochez-le un peu de l\'axe de la cible.');
-    if (p.small) t.push('La cible est petite à l\'image : approchez le téléphone ou zoomez.');
+    if (eye !== shown) return;
+    var p = place(), t = [], ext = outer(eye.label), it = ext ? 'la caméra' : 'le téléphone';
+    if (!p.whole) t.push('La cible dépasse de l\'image : reculez ou recentrez ' + it + '.');
+    if (p.angle < 18) t.push(ext ? 'La caméra est trop en face : l\'ailette cachera la pointe. Placez-la plus sur le côté.' : 'Le téléphone est trop en face : l\'ailette cachera la pointe. Placez-le plus bas ou plus sur le côté.');
+    else if (p.angle > steep()) t.push(ext ? 'La caméra est trop de biais : écartez-la du mur.' : 'Le téléphone est trop de biais : rapprochez-le un peu de l\'axe de la cible.');
+    if (p.small) t.push('La cible est petite à l\'image : approchez ' + it + ' ou zoomez.');
+    if (multi() && eye !== eyes[0] && !eye.turned && !eye.aligned) t.push('Le 20 n\'a pas pu être placé tout seul : touchez « Tourner le 20 » jusqu\'à la bonne position.');
+    eyes.forEach(function (e) { if (e !== eye && e.err) t.push(e.err); });
     if (t.length) status(t.join(' '), 'warn'); else status('Cible trouvée. Vérifiez que les lignes suivent les fils et que le 20 est bien placé.', 'ok');
   }
-  function turn() { if (!H) return; byHand = true; var a = V.SEG * 2, c = Math.cos(a), s = Math.sin(a); H = V.norm(V.mul(H, [c, -s, 0, s, c, 0, 0, 0, 1])); draw(); }
+  function turn() { if (!H) return; byHand = true; eye.turned = true; var a = V.SEG * 2, c = Math.cos(a), s = Math.sin(a); H = V.norm(V.mul(H, [c, -s, 0, s, c, 0, 0, 0, 1])); if (eye === eyes[0]) eyes.forEach(function (e) { e.aligned = false; }); draw(); tabs(); }
   function defaultH() {
     var w = video.videoWidth, h = video.videoHeight, r = 0.36 * Math.min(w, h) / 170;
     return [r, 0, w / 2, 0, r, h / 2, 0, 0, 1];
@@ -216,6 +399,7 @@
   // ---------- Dessin des fils et des fléchettes sur la vidéo ----------
   function draw() {
     var c = $('cm-draw'); if (!c || !isOpen) return;
+    if (eye !== shown) { within(shown, draw); return; }
     var f = fit(), r = Math.min(2, window.devicePixelRatio || 1);
     c.width = Math.round(f.cw * r); c.height = Math.round(f.ch * r);
     var g = c.getContext('2d'); g.scale(r, r);
@@ -235,51 +419,81 @@
 
   // ---------- Suivi de la partie ----------
   function go() {
-    if (!H) return;
+    save(); if (!eyes.some(function (e) { return e.H && e.stream; })) return;
+    if (multi()) {
+      each(function (e) { if (stream) try { orient(); } catch (er) {} });
+      save();
+      var q = eyes.filter(function (e, i) { return i && e.stream && e.H && !e.turned && !e.aligned; })[0];
+      if (q) { show(q); q.turned = true; tabs(); status(nameOf(q) + ' : vérifiez que le 20 est bien placé (« Tourner le 20 » sinon), puis touchez de nouveau « Commencer ».', 'warn'); return; }
+    }
     wakeAudio(); visit = null;
-    lset(K_CAL, JSON.stringify({ H: H, w: video.videoWidth, h: video.videoHeight }));
+    var C = {}; try { C = JSON.parse(ls(K_CALS)) || {}; } catch (e) {}
+    each(function (e) { if (H && stream) C[e.pick || '-'] = { H: H, w: video.videoWidth, h: video.videoHeight, turned: e.turned || e.aligned }; });
+    lset(K_CALS, JSON.stringify(C));
     darts = []; visitClosed = false; setMode('play'); beginTrack(); refresh();
   }
   function setMode(m) {
-    mode = m; clearTimeout(liveT); clearTimeout(tapT); tapI = -1; clearTimeout(timer); timer = null; tracker = null;
-    if (m === 'calib') { darts = []; byHand = false; lights(); keepShow(); $('cm-tip').innerHTML = 'Posez le téléphone sur un support stable, entre 1 m et 1,50 m de la cible, <b>en dessous ou sur le côté</b>, hors de la trajectoire des fléchettes. Retirez les fléchettes de la cible.'; if (stream) find(); }
+    mode = m; clearTimeout(liveT); clearTimeout(tapT); tapI = -1; clearTimeout(timer); timer = null; fusion = null; each(function (e) { tracker = null; e.moved = false; });
+    if (m === 'calib') { darts = []; each(function () { byHand = false; }); lights(); keepShow(); tip(); if (stream) find(); }
     box.classList.toggle('playing', m === 'play');
-    paint(); buttons();
+    paint(); buttons(); tabs();
   }
-  function buttons() { $('cm-go').disabled = !H; $('cm-turn').disabled = !H; }
+  function tip() {
+    $('cm-tip').innerHTML = outer(eye.label) ? 'Caméra branchée : elle doit voir <b>toute la cible et ses chiffres</b>, un peu de biais. Tournez le 20 si besoin. Retirez les fléchettes de la cible.' + (multi() ? ' Les autres caméras se calent sur la caméra 1.' : '') :
+      'Posez le téléphone sur un support stable, entre 1 m et 1,50 m de la cible, <b>en dessous ou sur le côté</b>, hors de la trajectoire des fléchettes. Retirez les fléchettes de la cible.';
+  }
+  function buttons() { if (mode === 'calib') tip(); save(); $('cm-go').disabled = !eyes.some(function (e) { return e.H && e.stream; }); $('cm-turn').disabled = !shown.H; }
   function beginTrack() {
-    if (!stream || !H) return;
+    save(); fusion = null; seen = eyes.filter(function (e) { return e.stream && e.H; });
+    if (!seen.length) return;
+    seen.forEach(function (e, i) { within(e, function () { aim(i); }); });
+    if (seen.length > 1) fusion = new V.Fusion(seen.length, onEvent);
+    var out = eyes.filter(function (e) { return seen.indexOf(e) < 0; });
+    status(out.length ? out.map(nameOf).join(' et ') + ' : cible non trouvée, lecture sans elle. Mémorisation…' : 'Cible vide : mémorisation…', out.length ? 'warn' : '');
+    clearTimeout(timer); loop();
+  }
+  function aim(i) {
     var w = video.videoWidth, h = video.videoHeight, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-    for (var i = 0; i < 24; i++) { var p = V.apply(H, 205 * Math.sin(i * Math.PI / 12), -205 * Math.cos(i * Math.PI / 12)); x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+    for (var j = 0; j < 24; j++) { var p = V.apply(H, 205 * Math.sin(j * Math.PI / 12), -205 * Math.cos(j * Math.PI / 12)); x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
     x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(w, Math.ceil(x1)); y1 = Math.min(h, Math.ceil(y1));
     roi = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-    tracker = new V.Tracker({ H: H, w: w, h: h, zoom: zoom, onEvent: onEvent });
-    status('Cible vide : mémorisation…');
-    clearTimeout(timer); loop();
+    tracker = new V.Tracker({ H: H, w: w, h: h, zoom: zoom, onEvent: function (t, d) {
+      if (t === 'vide') H = tracker.H;
+      if (fusion) fusion.add(i, t, d, performance.now()); else onEvent(t, d);
+    } });
+  }
+  function look() {
+    if (!stream || !tracker || video.readyState < 2) return '';
+    var m = Math.max(roi.w, roi.h);
+    return tracker.tick(performance.now(), function () { return grab(cvS, roi.x, roi.y, roi.w, roi.h, Math.min(1, 200 / m)); }, function () { return grab(cvF, roi.x, roi.y, roi.w, roi.h, Math.min(1, 900 / m)); });
   }
   function loop() {
     timer = null;
-    if (!isOpen || mode !== 'play' || !stream || !tracker) return;
-    if (video.readyState >= 2) {
-      var m = Math.max(roi.w, roi.h);
-      try {
-        var r = tracker.tick(performance.now(), function () { return grab(cvS, roi.x, roi.y, roi.w, roi.h, Math.min(1, 200 / m)); }, function () { return grab(cvF, roi.x, roi.y, roi.w, roi.h, Math.min(1, 900 / m)); });
-        box.classList.toggle('cm-moving', r === 'bouge');
-      } catch (e) { status('Lecture interrompue (' + ((e && e.message) || 'erreur') + '). Recalibrez.', 'err'); return; }
-    }
-    timer = setTimeout(loop, TICK);
+    if (!isOpen || mode !== 'play' || !seen.length) return;
+    var id = session, moving = false;
+    try {
+      for (var i = 0; i < seen.length; i++) {
+        if (within(seen[i], look) === 'bouge') moving = true;
+        if (!isOpen || mode !== 'play' || id !== session) return;   // la volée vient de finir la partie
+      }
+      if (fusion) fusion.tick(performance.now());
+      box.classList.toggle('cm-moving', moving);
+    } catch (e) { status('Lecture interrompue (' + ((e && e.message) || 'erreur') + '). Recalibrez.', 'err'); return; }
+    if (isOpen && mode === 'play' && id === session) timer = setTimeout(loop, TICK);
   }
   function onEvent(t, d) {
-    if (waiting) { if (t === 'vide') { H = tracker.H; darts = []; visitClosed = false; } return; }   // en ligne : l'adversaire joue, les fléchettes d'échauffement ne comptent pas
+    if (waiting) { if (t === 'vide') { darts = []; visitClosed = false; } return; }   // en ligne : l'adversaire joue, les fléchettes d'échauffement ne comptent pas
     if (t === 'dart') {
       if (visitClosed || darts.length >= 3) return;
       if (d.late && darts.some(function (q) { return q.x == null; })) return;   // déjà ajoutée à la main
       darts.push(d); stat(1, 0); beep(); keepDart(d); paint();
       if (d.late) { status('Fléchette cachée retrouvée : ' + d.l + (d.sure ? '' : ' (à vérifier)'), d.sure ? 'ok' : 'warn'); return; }
       status(d.l === '0' ? 'Fléchette hors des cases : 0' : 'Fléchette ' + darts.length + ' : ' + d.l + (d.sure ? '' : ' (à vérifier)'), d.sure ? 'ok' : 'warn');
+    } else if (t === 'precise') {   // une caméra de plus a vu la fléchette : la case est affinée
+      if (visitClosed || darts.indexOf(d) < 0) return;
+      paint(); status('Fléchette ' + (darts.indexOf(d) + 1) + ' précisée : ' + d.l + (d.sure ? '' : ' (à vérifier)'), d.sure ? 'ok' : 'warn');
     } else if (t === 'retrait') status(darts.length < 3 && !visitClosed ? 'Retrait. S\'il manque une fléchette, enlevez d\'abord les autres et laissez-la une seconde.' : 'Retrait des fléchettes…');
     else if (t === 'vide') {
-      H = tracker.H;
       if (d.first) status('Prêt : lancez.', 'ok');
       else {
         if (visitClosed || !darts.length) { visitClosed = false; darts = []; status('Cible vide : lancez.', 'ok'); paint(); }
@@ -288,6 +502,7 @@
       }
       if (!visit || !darts.length) keepEmpty();
     } else if (t === 'gene') status('Cible cachée : la lecture reprendra quand elle sera dégagée.');
+    else if (t === 'perdu' && d && d.left) { seen[d.eye].moved = true; tabs(); status((seen[d.eye].err || nameOf(seen[d.eye]) + ' ne reconnaît plus la cible.') + ' La lecture continue avec ' + (d.left > 1 ? 'les autres' : 'l\'autre') + '. Touchez « Recalibrer » entre deux volées.', 'warn'); }
     else if (t === 'perdu') status('La cible n\'est plus reconnue. Le téléphone a peut-être bougé : touchez « Recalibrer ».', 'err');
   }
   function sum() { return darts.reduce(function (s, d) { return s + d.v; }, 0); }
@@ -314,7 +529,7 @@
     } else speak(String(v));
     last = { v: v, who: st && st.name };
     keepEnd();
-    darts = []; visitClosed = !fromTakeout && !!(tracker && tracker.count);   // validé à la main : on attend que la cible soit vide
+    darts = []; visitClosed = !fromTakeout && !!count();   // validé à la main : on attend que la cible soit vide
     status((last.who ? last.who + ' : ' : 'Volée : ') + v + '. ' + (visitClosed ? 'Retirez les fléchettes.' : 'Au suivant.'), 'ok');
     if (!fromTakeout && !visitClosed) keepEmpty();
     refresh();
@@ -324,7 +539,7 @@
     if (!isOpen) return;
     var st = api && api.state ? api.state() : null, w = !!(st && st.wait);
     if (api && (!st || st.over || st.pending)) { close(); return; }
-    if (waiting && !w) { darts = []; visitClosed = !!(tracker && tracker.count); if (visitClosed) visit = null; else keepEmpty(); if (mode === 'play') status(visitClosed ? 'À vous. Retirez d\'abord les fléchettes de la cible.' : 'À vous : lancez.', 'ok'); }
+    if (waiting && !w) { darts = []; visitClosed = !!count(); if (visitClosed) visit = null; else keepEmpty(); if (mode === 'play') status(visitClosed ? 'À vous. Retirez d\'abord les fléchettes de la cible.' : 'À vous : lancez.', 'ok'); }
     else if (w && !waiting) { darts = []; clearTimeout(tapT); tapI = -1; editIdx = -1; $('cm-edit').hidden = true; }
     waiting = w;
     if (w && mode === 'play') status('À ' + st.name + ' de lancer.');
@@ -359,12 +574,13 @@
   var K_SEND = 'pdc_cam_envoi', WAIT_MAX = 100, kdb = null, visit = null;
   function sending() { return ls(K_SEND) === '1' && !!(window.PDCPhoto && window.PDCPhoto.send); }
   function shot() {   // image analysée (la cible et son bord seulement), avec le calibrage qui lui correspond
+    if (seen[0] && eye !== seen[0]) return within(seen[0], shot);   // plusieurs caméras : images de la première seulement
     var g = tracker && tracker.shot; if (!g) return null;
     var c = document.createElement('canvas'); c.width = g.img.width; c.height = g.img.height; c.getContext('2d').putImageData(g.img, 0, 0);
     return { c: c, H: V.norm(V.mul([g.k, 0, -g.ox, 0, g.k, -g.oy, 0, 0, 1], tracker.H)) };
   }
   function keepEmpty() { visit = sending() ? { vide: shot(), lues: [] } : null; }
-  function keepDart(d) { if (visit && sending()) visit.lues.push({ s: shot(), l: d.l, x: d.x, y: d.y, sure: !!d.sure, late: !!d.late, alt: d.alt || null, raw: d.raw || null }); }
+  function keepDart(d) { if (visit && sending()) visit.lues.push({ s: shot(), l: d.l, x: d.x, y: d.y, sure: !!d.sure, late: !!d.late, cams: d.cams || 1, alt: d.alt || null, raw: d.raw || null }); }
   function keepEnd() {
     var v = visit; visit = null;
     if (!v || !v.vide || !v.lues.length || !sending()) return;
@@ -374,8 +590,8 @@
     S.forEach(function (q, i) { q.at = [(i % 2) * w, (i >> 1) * h, q.c.width, q.c.height]; g.drawImage(q.c, q.at[0], q.at[1]); });
     var ref = function (q) { return q ? { at: q.at, H: q.H.map(function (n) { return +n.toPrecision(7); }) } : null; };
     var fin = darts.map(function (d) { return { l: d.l, n: d.n, m: d.m, v: d.v }; }), total = sum();
-    var data = { format: 'essai-camera-1', zoom: zoom, vide: ref(v.vide), finales: fin.map(function (d) { return d.l; }),
-      lues: v.lues.map(function (q) { return { l: q.l, x: q.x, y: q.y, sure: q.sure, late: q.late, alt: q.alt, raw: q.raw, img: ref(q.s) }; }) };
+    var data = { format: 'essai-camera-1', zoom: seen[0] && seen[0] !== eye ? seen[0].zoom : zoom, cameras: Math.max(1, seen.length), vide: ref(v.vide), finales: fin.map(function (d) { return d.l; }),
+      lues: v.lues.map(function (q) { return { l: q.l, x: q.x, y: q.y, sure: q.sure, late: q.late, cams: q.cams, alt: q.alt, raw: q.raw, img: ref(q.s) }; }) };
     data.corrige = data.finales.join() !== data.lues.map(function (q) { return q.l; }).join();
     c.toBlob(function (b) {
       if (!b) return;
@@ -491,13 +707,13 @@
   function open(a) {   // a : { state() -> { name, rem, dbl, out, over, pending }, submit(total) -> bool } ou rien pour un essai libre
     build(); api = a || null; isOpen = true; darts = []; visitClosed = false; editIdx = -1; $('cm-edit').hidden = true;
     box.classList.add('show'); document.body.classList.add('cam-on');
-    waiting = false; setMode('calib'); startCam(); refresh();
+    waiting = false; setMode('calib'); picker(); startCam(); refresh();
     if (window.PDCOnline) window.PDCOnline.showRemote($('cm-remote'));
     try { history.pushState({ pdcCam: 1 }, ''); } catch (e) {}
   }
   function close(fromBack) {
     if (!isOpen) return;
-    isOpen = false; clearTimeout(tapT); tapI = -1; stopCam(); tracker = null; api = null;
+    isOpen = false; clearTimeout(tapT); tapI = -1; stopCam(); fusion = null; seen = []; each(function () { tracker = null; }); api = null;
     box.classList.remove('show'); document.body.classList.remove('cam-on');
     if (fromBack !== true) { try { if (history.state && history.state.pdcCam) history.back(); } catch (e) {} }
   }

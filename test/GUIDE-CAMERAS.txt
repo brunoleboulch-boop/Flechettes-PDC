@@ -1,0 +1,30 @@
+LECTURE EN DIRECT AVEC DES CAMÉRAS BRANCHÉES (version test)
+
+CE QUI PEUT MARCHER
+- Des caméras USB ordinaires autour de la cible (webcams, ou caméras USB
+  d'une installation Autodarts montée soi-même), branchées sur un ordinateur.
+  Ouvrez la version test dans Chrome sur cet ordinateur.
+- Fermez d'abord le logiciel Autodarts : une caméra ne sert en général
+  qu'à un seul logiciel à la fois.
+- Sur un téléphone ou une tablette Android, cela dépend du fabricant :
+  si la caméra USB n'apparaît pas dans la liste, l'appareil ne la prend pas.
+
+CE QUI N'EST PAS RELIÉ POUR L'INSTANT
+- Scolia, Winmau Autodarts X et Target Omni : ils passent par leur propre
+  boîtier ou leur propre application, pas par une caméra USB.
+  Scolia propose un accès officiel aux scores, sur demande auprès d'eux.
+
+MISE EN ROUTE
+1. Retirez les fléchettes, ouvrez « Lecture en direct », autorisez la caméra.
+2. Liste « Caméra » : choisissez la première caméra de la cible.
+3. Si le 20 affiché n'est pas sur le vrai 20, touchez « Tourner le 20 ».
+4. « + Ajouter une caméra » pour la deuxième, puis la troisième.
+   Leur 20 se place tout seul d'après la caméra 1.
+5. Chaque onglet doit porter un ✓. Touchez « Commencer ».
+Le choix des caméras et leur calage sont gardés pour la fois suivante.
+
+EN CAS DE SOUCI
+- « Ne s'ouvre pas en même temps que les autres » : branchez les caméras
+  sur des prises USB différentes, sans multiprise.
+- Une caméra bouge ou se débranche : la partie continue avec les autres ;
+  touchez « Recalibrer » entre deux volées.
