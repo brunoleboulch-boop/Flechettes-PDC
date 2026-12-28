@@ -1,7 +1,6 @@
 /* LECTURE EN DIRECT (copie de test) — écran caméra : calibrage, suivi des lancers, corrections, envoi du total dans le match.
-   Les calculs sont dans vision.js. Les images ne sont pas enregistrées, sauf si la case « Garder mes essais »
-   est cochée (elles restent alors sur le téléphone). Elles ne le quittent pas, sauf pendant une partie en ligne
-   (enligne.js), où l'adversaire voit la cible en direct. */
+   Les calculs sont dans vision.js. Les images ne quittent pas le téléphone, sauf dans deux cas :
+   la case « Envoyer mes essais » est cochée (dossier Drive du club), ou une partie en ligne est en cours (enligne.js, l'adversaire voit la cible). */
 (function () {
   'use strict';
   var V = window.PDCVision;
@@ -35,7 +34,7 @@
         '<label class="cm-zoom" id="cm-zoom" hidden>Zoom <input type="range" id="cm-zoom-r"></label>' +
         '<div class="cm-row"><button type="button" class="cm-btn" id="cm-find">Chercher la cible</button><button type="button" class="cm-btn" id="cm-turn">Tourner le 20</button></div>' +
         '<button type="button" class="cm-btn cm-main" id="cm-go">Commencer</button>' +
-        '<label class="cm-auto"><input type="checkbox" id="cm-keep"> Garder mes essais sur ce téléphone pour améliorer la lecture</label>' +
+        '<label class="cm-auto"><input type="checkbox" id="cm-keep"> Envoyer mes essais au dossier du club pour améliorer la lecture (images de la cible et cases, sans nom)</label>' +
         '<div class="cm-stat" id="cm-keep-n"></div><div class="cm-row" id="cm-keep-row" hidden><button type="button" class="cm-btn" id="cm-keep-save">Enregistrer le fichier</button><button type="button" class="cm-btn" id="cm-keep-clear">Effacer</button></div></div>' +
       '<div class="cm-play" id="cm-play"><div class="cm-darts" id="cm-darts"></div>' +
         '<div class="cm-hint">Un appui : choisir la case. Double appui : passer à la case voisine.</div>' +
@@ -49,7 +48,7 @@
     $('cm-find').addEventListener('click', function () { byHand = false; find(); });
     $('cm-turn').addEventListener('click', turn);
     $('cm-go').addEventListener('click', go);
-    $('cm-keep').addEventListener('change', function () { lset(K_KEEP, this.checked ? '1' : '0'); });
+    $('cm-keep').addEventListener('change', function () { lset(K_SEND, this.checked ? '1' : '0'); if (!this.checked) visit = null; keepShow(); });
     $('cm-keep-save').addEventListener('click', keepSave);
     $('cm-keep-clear').addEventListener('click', keepClear);
     $('cm-ok').addEventListener('click', function () { validate(false); });
@@ -353,11 +352,47 @@
     } catch (e) {}
   }
 
-  // ---------- Essais gardés sur le téléphone (seulement si la case est cochée) ----------
-  // Pour chaque volée : l'image de la cible vide, une image après chaque fléchette, la case lue et la case finale.
-  // Rien n'est envoyé : le bouton « Enregistrer le fichier » crée un fichier que l'on transmet soi-même.
-  var K_KEEP = 'pdc_cam_essais', KEEP_MAX = 40, kdb = null, visit = null;
-  function keep() { return ls(K_KEEP) === '1'; }
+  // ---------- Essais envoyés au dossier Drive du club (seulement si la case est cochée) ----------
+  // Une image par volée : la cible vide puis la cible après chaque fléchette, côte à côte. Les cases lues, les cases corrigées et le
+  // calibrage sont écrits dans le commentaire du JPEG, pour rester avec l'image quel que soit le script qui la range.
+  // L'envoi (file d'attente, reprise hors connexion) est celui des photos de test, dans index.html. Aucun nom n'est envoyé.
+  var K_SEND = 'pdc_cam_envoi', WAIT_MAX = 100, kdb = null, visit = null;
+  function sending() { return ls(K_SEND) === '1' && !!(window.PDCPhoto && window.PDCPhoto.send); }
+  function shot() {   // image analysée (la cible et son bord seulement), avec le calibrage qui lui correspond
+    var g = tracker && tracker.shot; if (!g) return null;
+    var c = document.createElement('canvas'); c.width = g.img.width; c.height = g.img.height; c.getContext('2d').putImageData(g.img, 0, 0);
+    return { c: c, H: V.norm(V.mul([g.k, 0, -g.ox, 0, g.k, -g.oy, 0, 0, 1], tracker.H)) };
+  }
+  function keepEmpty() { visit = sending() ? { vide: shot(), lues: [] } : null; }
+  function keepDart(d) { if (visit && sending()) visit.lues.push({ s: shot(), l: d.l, x: d.x, y: d.y, sure: !!d.sure, late: !!d.late, alt: d.alt || null, raw: d.raw || null }); }
+  function keepEnd() {
+    var v = visit; visit = null;
+    if (!v || !v.vide || !v.lues.length || !sending()) return;
+    var S = [v.vide].concat(v.lues.map(function (q) { return q.s; })).filter(Boolean), w = 0, h = 0;
+    S.forEach(function (q) { w = Math.max(w, q.c.width); h = Math.max(h, q.c.height); });
+    var c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 2 * w; c.height = h * Math.ceil(S.length / 2);
+    S.forEach(function (q, i) { q.at = [(i % 2) * w, (i >> 1) * h, q.c.width, q.c.height]; g.drawImage(q.c, q.at[0], q.at[1]); });
+    var ref = function (q) { return q ? { at: q.at, H: q.H.map(function (n) { return +n.toPrecision(7); }) } : null; };
+    var fin = darts.map(function (d) { return { l: d.l, n: d.n, m: d.m, v: d.v }; }), total = sum();
+    var data = { format: 'essai-camera-1', zoom: zoom, vide: ref(v.vide), finales: fin.map(function (d) { return d.l; }),
+      lues: v.lues.map(function (q) { return { l: q.l, x: q.x, y: q.y, sure: q.sure, late: q.late, alt: q.alt, raw: q.raw, img: ref(q.s) }; }) };
+    data.corrige = data.finales.join() !== data.lues.map(function (q) { return q.l; }).join();
+    c.toBlob(function (b) {
+      if (!b) return;
+      var txt = new TextEncoder().encode(JSON.stringify(data)), n = txt.length + 2;   // segment « commentaire », juste après l'en-tête du JPEG
+      var out = n < 65536 ? new Blob([b.slice(0, 2), new Uint8Array([0xFF, 0xFE, n >> 8, n & 255]), txt, b.slice(2)], { type: 'image/jpeg' }) : b;
+      window.PDCPhoto.send(out, { kind: 'camera', game: '', mode: 'camera', res: data.corrige ? 'corrige' : 'ok', darts: fin, lues: data.lues.map(function (q) { return q.l; }), sum: total, w: c.width, h: c.height }, WAIT_MAX).then(keepShow, keepShow);
+    }, 'image/jpeg', 0.85);
+  }
+  function keepShow() {
+    if (!box) return;
+    $('cm-keep').checked = sending();
+    if (window.PDCPhoto && window.PDCPhoto.status) window.PDCPhoto.status().then(function (q) {
+      $('cm-keep-n').textContent = sending() || q.wait ? (q.wait ? q.wait + ' en attente d\'envoi. ' : '') + (q.sent ? q.sent + (q.sent > 1 ? ' images envoyées.' : ' image envoyée.') : '') + (q.err ? ' Dernier envoi refusé : ' + q.err : '') : '';
+    }, function () {});
+    kStore('readonly', function (s) { return s.count(); }).then(function (n) { $('cm-keep-row').hidden = !n; }, function () {});
+  }
+  // Volées gardées sur le téléphone par la version précédente : on peut encore les enregistrer ou les effacer.
   function kStore(rw, fn) {
     kdb = kdb || new Promise(function (ok, no) {
       var q = indexedDB.open('pdc-cam-essais', 1);
@@ -368,32 +403,6 @@
       return new Promise(function (ok, no) { var t = d.transaction('v', rw), r = fn(t.objectStore('v')); t.oncomplete = function () { ok(r && r.result); }; t.onerror = t.onabort = function () { no(t.error); }; });
     });
   }
-  function shot() {   // image analysée (la cible et son bord seulement) en JPEG, avec le calibrage qui lui correspond
-    var g = tracker && tracker.shot; if (!g) return null;
-    var c = document.createElement('canvas'); c.width = g.img.width; c.height = g.img.height; c.getContext('2d').putImageData(g.img, 0, 0);
-    return { jpg: c.toDataURL('image/jpeg', 0.85), H: V.norm(V.mul([g.k, 0, -g.ox, 0, g.k, -g.oy, 0, 0, 1], tracker.H)) };
-  }
-  function keepEmpty() { visit = keep() ? { vide: shot(), lues: [] } : null; }
-  function keepDart(d) { if (visit && keep()) visit.lues.push({ img: shot(), l: d.l, x: d.x, y: d.y, sure: !!d.sure, late: !!d.late, alt: d.alt || null, raw: d.raw || null }); }
-  function keepEnd() {
-    var v = visit; visit = null;
-    if (!v || !v.lues.length || !keep()) return;
-    v.id = Date.now(); v.date = new Date().toISOString(); v.zoom = zoom; v.finales = darts.map(function (d) { return d.l; });
-    var b = document.querySelector('meta[name="pdc-build"]'); v.version = b ? b.content : '';
-    v.corrige = v.finales.join() !== v.lues.map(function (q) { return q.l; }).join();
-    kStore('readonly', function (s) { return s.getAll(); }).then(function (all) {   // place limitée : on retire d'abord les plus anciennes volées sans correction
-      var out = all.sort(function (a, c) { return a.corrige - c.corrige || a.id - c.id; }).slice(0, Math.max(0, all.length + 1 - KEEP_MAX));
-      return kStore('readwrite', function (s) { out.forEach(function (q) { s.delete(q.id); }); s.put(v); });
-    }).then(keepShow, function () { status('L\'essai n\'a pas pu être gardé : le téléphone manque peut-être de place.', 'warn'); });
-  }
-  function keepShow() {
-    if (!box) return;
-    $('cm-keep').checked = keep();
-    kStore('readonly', function (s) { return s.count(); }).then(function (n) {
-      $('cm-keep-n').textContent = n ? n + (n > 1 ? ' volées gardées sur ce téléphone' : ' volée gardée sur ce téléphone') : '';
-      $('cm-keep-row').hidden = !n;
-    }, function () {});
-  }
   function keepSave() {
     kStore('readonly', function (s) { return s.getAll(); }).then(function (all) {
       var a = document.createElement('a'), u = URL.createObjectURL(new Blob([JSON.stringify({ format: 'essais-camera-1', volees: all })], { type: 'application/json' }));
@@ -403,7 +412,7 @@
     }, function () { status('Le fichier n\'a pas pu être créé.', 'err'); });
   }
   function keepClear() {
-    if (!confirm('Effacer toutes les volées gardées sur ce téléphone ?')) return;
+    if (!confirm('Effacer les anciennes volées gardées sur ce téléphone ?')) return;
     kStore('readwrite', function (s) { return s.clear(); }).then(keepShow, keepShow);
   }
 
