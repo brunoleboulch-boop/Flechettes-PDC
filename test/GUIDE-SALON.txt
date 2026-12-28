@@ -18,3 +18,5 @@ Ouvrir le salon (une seule fois)
     « Données », branche « salon ».
   - Toute personne qui a le code peut lire et écrire dans le salon. Les messages s'effacent après sept jours.
   - Supprimer un message : onglet « Données » > salon > code du club > messages.
+  - Code du club et code de partie sont deux choses différentes. Le code du club (toujours le même) ouvre le salon. Le code de partie
+    (6 caractères, nouveau à chaque fois) sert seulement à rejoindre une partie par invitation ; « Défier » n'en demande pas.
