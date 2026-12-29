@@ -478,6 +478,15 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   .t-rm { background: none; border: none; box-shadow: none; color: var(--ink-soft); font-size: 1rem; padding: 8px 10px; cursor: pointer; flex: none; }
   .t-rules summary { cursor: pointer; font-size: 0.88rem; font-weight: 700; }
   .t-rules p { font-size: 0.84rem; line-height: 1.5; color: var(--ink-soft); margin: 8px 0 0; }
+  .t-set summary small { display: block; margin-top: 4px; font-size: 0.76rem; font-weight: 400; color: var(--ink-soft); }
+  .t-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+  .t-duo { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .t-duo-h { display: flex; align-items: center; } .t-duo-h b { flex: 1; font-size: 0.88rem; }
+  .t-duo-r { display: flex; align-items: center; gap: 8px; } .t-duo-r .text-field { flex: 1; min-width: 0; } .t-duo-r > span { color: var(--ink-soft); font-weight: 700; }
+  .t-mem { padding-left: 14px; font-size: 0.82rem; color: var(--ink-soft); }
+  .tm-mb { display: block; overflow: hidden; text-overflow: ellipsis; padding: 1px 6px; border-radius: 6px; color: var(--ink-soft); }
+  .tm-mb.on, .tm-mb.on .tm-start { background: var(--gold); color: #1b1408; }
+  .tm-swap { font: inherit; font-size: 0.78rem; font-weight: 700; margin-left: 8px; padding: 7px 12px; border-radius: 99px; border: 1px solid var(--gold); background: none; color: var(--gold); cursor: pointer; }
   .t-pool-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
   .t-pool-head h3 { font-family: var(--font-head); font-weight: 800; font-size: 1.1rem; margin: 0; }
   table.t-table { min-width: 0; width: 100%; background: transparent; }
@@ -754,7 +763,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261229-1300-test">
+<meta name="pdc-build" content="20261229-1400-test">
 </head>
 <body>
 <div class="snd-modal" id="qr-modal" role="dialog" aria-modal="true" aria-label="QR code de l'application"><section class="snd-card qr-card">
@@ -3799,6 +3808,26 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       return { pools: pools.map(function(x){ return { id: x.id, players: x.players }; }), levels: levels, usedLevel: useLevel, seeds: seeds };
     }
 
+    // ----- Doublettes : une équipe est un participant comme un autre, nommé « Marc & Julie » ; T.teams donne ses joueurs -----
+    function shuffle(a, rnd) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+    function teamName(mb) { return mb.join(' & '); }
+    // Tirage des équipes. Avec au moins 2 niveaux connus : deux chapeaux, un joueur de chaque par équipe. Nombre impair : une équipe de trois.
+    function drawTeams(names, levelOf, rnd) {
+      rnd = rnd || Math.random;
+      var lv = {}, known = [], k = Math.floor(names.length / 2), list = shuffle(names, rnd), hats = false;
+      names.forEach(function(nm){ var v = levelOf ? levelOf(nm) : null; if (typeof v === 'number' && isFinite(v)) { lv[nm] = v; known.push(v); } });
+      if (known.length >= 2) {
+        var med = median(known); hats = true;
+        list.sort(function(a, b){ return (lv[b] === undefined ? med : lv[b]) - (lv[a] === undefined ? med : lv[a]); });
+        list = shuffle(list.slice(0, k), rnd).concat(shuffle(list.slice(k), rnd));
+      }
+      var teams = [];
+      for (var i = 0; i < k; i++) teams.push([list[i], list[k + i]]);
+      if (names.length % 2 && k) teams[Math.floor(rnd() * k)].push(list[names.length - 1]);
+      return { teams: teams.map(function(t){ return shuffle(t, rnd); }), hats: hats };
+    }
+    function membersOf(T, nm) { return (T.teams && T.teams[nm]) || [nm]; }
+
     function create(cfg) {
       var rnd = cfg.rnd || Math.random;
       var names = [];
@@ -3809,7 +3838,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         game: cfg.game, doubleOut: !!cfg.doubleOut, fmt: cfg.fmt, consolante: !!cfg.consolante,
         pools: cfg.pools.map(function(p){ return { id: p.id, players: p.players.slice() }; }),
         levels: cfg.levels || {}, usedLevel: !!cfg.usedLevel,
-        players: names, tb: tb, results: {}, ko: null, con: null, live: null
+        players: names, teams: cfg.teams || null, tb: tb, results: {}, ko: null, con: null, live: null
       };
     }
 
@@ -3997,7 +4026,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     function record(T, id, la, lb, av, src) {
       var m = find(T, id);
       if (!m) return 'Match introuvable.';
-      if (!m.a || !m.b) return 'Les deux joueurs ne sont pas encore connus.';
+      if (!m.a || !m.b) return T.teams ? 'Les deux équipes ne sont pas encore connues.' : 'Les deux joueurs ne sont pas encore connus.';
       if (m.res && !m.editable) return 'Modification impossible : des matchs suivants ont déjà été joués.';
       var nd = need(m.fmt), wl = Math.max(la, lb), ll = Math.min(la, lb);
       if (la === lb || wl !== nd || ll < 0 || ll >= nd) return 'Score incohérent pour ce format.';
@@ -4031,11 +4060,11 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     function summary(T) {
       var L = [];
       var d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(T.date || ''); var ds = d ? d[3] + '/' + d[2] + '/' + d[1] : '';
-      L.push('Tournoi ' + T.game + ' — Pornic Darts Compétition' + (ds ? ' — ' + ds : ''));
+      L.push('Tournoi ' + T.game + (T.teams ? ' en doublette' : '') + ' — Pornic Darts Compétition' + (ds ? ' — ' + ds : ''));
       var pd = podium(T);
       if (pd) {
-        L.push('Champion : ' + pd.champion);
-        L.push('Finaliste : ' + pd.finalist);
+        L.push((T.teams ? 'Champions : ' : 'Champion : ') + pd.champion);
+        L.push((T.teams ? 'Finalistes : ' : 'Finaliste : ') + pd.finalist);
         if (pd.semis.length) L.push('Demi-finalistes : ' + pd.semis.join(', '));
         if (pd.con) L.push('Consolante : ' + pd.con.winner + ' (finaliste : ' + pd.con.second + ')');
       }
@@ -4075,34 +4104,44 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var p = {};
       Object.keys(T.results).forEach(function(id){
         var r = T.results[id]; if (!r || !r.a || !r.b) return;
-        [r.a, r.b].forEach(function(n){ if (!p[n]) p[n] = { w: 0, l: 0, lf: 0, la: 0 }; });
-        var winA = r.win === r.a;
-        p[r.a].w += winA ? 1 : 0; p[r.a].l += winA ? 0 : 1; p[r.a].lf += r.la; p[r.a].la += r.lb;
-        p[r.b].w += winA ? 0 : 1; p[r.b].l += winA ? 1 : 0; p[r.b].lf += r.lb; p[r.b].la += r.la;
+        [[r.a, r.la, r.lb], [r.b, r.lb, r.la]].forEach(function(x){
+          membersOf(T, x[0]).forEach(function(n){   // en doublette, la victoire compte pour chaque joueur de l'équipe
+            var e = p[n] || (p[n] = { w: 0, l: 0, lf: 0, la: 0 });
+            if (r.win === x[0]) e.w++; else e.l++;
+            e.lf += x[1]; e.la += x[2];
+          });
+        });
       });
       var pd = podium(T);
-      return { id: T.id, date: T.date, game: T.game, p: p, champ: pd ? pd.champion : null };
+      var o = { id: T.id, date: T.date, game: T.game, p: p, champ: pd ? pd.champion : null };
+      if (T.teams) { o.duo = true; o.champs = pd ? membersOf(T, pd.champion) : []; }
+      return o;
     }
     // names : les joueurs du prochain tournoi ; renvoie ceux qui ont un historique, du meilleur au moins bon
-    function seedRank(hist, names) {
+    // teams (doublette) : { nom d'équipe: [joueurs] }, les résultats des joueurs s'additionnent et tous les tournois comptent
+    function seedRank(hist, names, teams) {
       var agg = {};
       (hist || []).forEach(function(h){
+        if (h.duo && !teams) return;   // un tournoi individuel ne regarde que les tournois individuels
+        var champs = (h.champs || (h.champ ? [h.champ] : [])).map(nkey);
         Object.keys(h.p || {}).forEach(function(n){
           var k = nkey(n), a = agg[k] || (agg[k] = { w: 0, l: 0, d: 0, t: 0 }), x = h.p[n];
           a.w += x.w; a.l += x.l; a.d += x.lf - x.la;
-          if (h.champ && nkey(h.champ) === k) a.t++;
+          if (champs.indexOf(k) >= 0) a.t++;
         });
       });
       var out = [];
       names.forEach(function(nm){
-        var a = agg[nkey(nm)]; if (!a || a.w + a.l === 0) return;
+        var a = { w: 0, l: 0, d: 0, t: 0 };
+        ((teams && teams[nm]) || [nm]).forEach(function(n){ var x = agg[nkey(n)]; if (x) { a.w += x.w; a.l += x.l; a.d += x.d; a.t += x.t; } });
+        if (a.w + a.l === 0) return;
         out.push({ name: nm, w: a.w, l: a.l, titles: a.t, diff: a.d, rate: a.w / (a.w + a.l) });
       });
       out.sort(function(x, y){ return (y.w - x.w) || (y.rate - x.rate) || (y.titles - x.titles) || (y.diff - x.diff); });
       return out;
     }
 
-    return { archiveEntry: archiveEntry, seedRank: seedRank, MIN: MIN, MAX: MAX, poolCounts: poolCounts, poolSizes: poolSizes, drawPools: drawPools, create: create,
+    return { archiveEntry: archiveEntry, seedRank: seedRank, MIN: MIN, MAX: MAX, poolCounts: poolCounts, poolSizes: poolSizes, drawPools: drawPools, drawTeams: drawTeams, teamName: teamName, membersOf: membersOf, create: create,
       poolView: poolView, koView: koView, conView: conView, poolsDone: poolsDone, startKO: startKO, resetKO: resetKO,
       allMatches: allMatches, find: find, record: record, progress: progress, phase: phase, podium: podium, summary: summary,
       roundName: roundName, nextPow2: nextPow2, need: need, fmtLabel: fmtLabel };
@@ -4300,6 +4339,13 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       if (N() === 2 && M.need > 1 && w[0] === M.need - 1 && w[1] === M.need - 1) return (M.bull && M.bull.leg === i) ? M.bull.starter : null;   // manche décisive : tirage à la bulle
       return (M.first + i) % N();
     }
+    // Doublette : M.teams = [[joueurs], [joueurs]]. On lance à tour de rôle dans l'équipe ; le premier change à chaque manche, et le bouton « lance d'abord » le corrige.
+    function thrower(leg, r, p) {
+      var t = M.teams && M.teams[p]; if (!t) return M.names[p];
+      var o = M.ord && M.ord[leg];
+      return t[(leg + r + ((o && o[p]) || 0)) % t.length];
+    }
+    function said(p) { return M.teams ? M.names[p].replace(/ & /g, ' et ') : M.names[p]; }
     function zeros(n, v) { var a = [], i; for (i = 0; i < n; i++) a.push(v || 0); return a; }
     function analyse(leg, starter) {
       var n = N(), rem = zeros(n, M.start), pts = zeros(n), vol = zeros(n), best = zeros(n), c180 = zeros(n), c100 = zeros(n);
@@ -4429,7 +4475,9 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         var cls = 'tm-card' + (turn ? ' turn' : '') + (winner === p ? ' won' : '');
         var co = (M.dbl && !L.pending && rem >= 2 && rem <= 170) ? checkout(rem) : '';
         var avg = tot.vol[p] ? '<span>moy. ' + fmt1(tot.pts[p] / tot.vol[p]) + '</span>' : '<span>&nbsp;</span>';
-        return '<div class="' + cls + '"><div class="tm-name">' + ((!L.pending && L.starter === p) ? '<span class="tm-start" title="Lance en premier">▶</span> ' : '') + esc(nm) + '</div>' +
+        var first = (!L.pending && L.starter === p) ? '<span class="tm-start" title="Lance en premier">▶</span> ' : '', who = M.teams && turn ? thrower(L.idx, L.next.r, p) : null;
+        var label = M.teams ? M.teams[p].map(function(x, i){ return '<span class="tm-mb' + (x === who ? ' on' : '') + '">' + (i ? '' : first) + esc(x) + '</span>'; }).join('') : first + esc(nm);
+        return '<div class="' + cls + '"><div class="tm-name">' + label + '</div>' +
           '<div class="tm-rem num">' + rem + '</div>' +
           '<div class="tm-meta"><span>Manches <b>' + C.w[p] + '</b></span>' + avg + '</div>' +
           '<div class="tm-out">' + esc(co) + '</div></div>';
@@ -4454,11 +4502,11 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         var c = it.c, isEdit = edit && edit.leg === M.cur && edit.r === it.r && edit.p === it.p;
         var note = c.st === 'win' ? 'jeu' : (c.st === 'bust' ? 'bust' : (c.st === 'bad' ? 'impossible' : 'reste ' + c.rem));
         return '<button class="tm-v ' + c.st + (isEdit ? ' editing' : '') + '" data-m="edit" data-r="' + it.r + '" data-p="' + it.p + '">' +
-          '<span class="tm-vn">V' + (it.r + 1) + '</span><span class="tm-vp">' + esc(M.names[it.p]) + '</span><b class="num">' + (c.v == null ? esc(M.legs[M.cur].rows[it.r][it.p]) : c.v) + '</b><small>' + note + '</small></button>';
+          '<span class="tm-vn">V' + (it.r + 1) + '</span><span class="tm-vp">' + esc(thrower(M.cur, it.r, it.p)) + '</span><b class="num">' + (c.v == null ? esc(M.legs[M.cur].rows[it.r][it.p]) : c.v) + '</b><small>' + note + '</small></button>';
       }).join('') + '</div>';
     }
     function bullHtml() {
-      return '<div class="tm-bull"><div class="tm-bull-t">Manche décisive</div><div class="tm-sub" style="margin:0 0 14px;">Chaque joueur lance une fléchette vers la bulle. Le plus près du centre commence la manche. Qui commence ?</div>' +
+      return '<div class="tm-bull"><div class="tm-bull-t">Manche décisive</div><div class="tm-sub" style="margin:0 0 14px;">' + (M.teams ? 'Un joueur de chaque équipe' : 'Chaque joueur') + ' lance une fléchette vers la bulle. Le plus près du centre commence la manche. Qui commence ?</div>' +
         '<div class="tm-bull-btns">' + M.names.map(function(nm, p){ return '<button class="tm-bull-b" data-m="bull" data-p="' + p + '">' + esc(nm) + '</button>'; }).join('') + '</div></div>';
     }
     function keysHtml() {
@@ -4471,7 +4519,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       if (C.over) {
         var w = 0; C.w.forEach(function(x, p){ if (x >= M.need) w = p; });
         var sc = N() === 2 ? ' ' + C.w[w] + ' – ' + C.w[1 - w] : '';
-        return '<div class="tm-end"><div class="tm-msg"><b>' + esc(M.names[w]) + '</b> gagne le match' + sc + '</div>' +
+        return '<div class="tm-end"><div class="tm-msg"><b>' + esc(M.names[w]) + '</b> ' + (M.teams ? 'gagnent' : 'gagne') + ' le match' + sc + '</div>' +
           '<button class="tool-btn primary tm-ok" data-m="ok">Valider le résultat</button>' +
           (mine((lastVisit(C) || { p: -1 }).p) ? '<button class="tm-undo-end" data-m="back">↺ Retour : annuler la dernière volée</button>' : '') +
           '<div class="tm-sub">Une volée se corrige encore jusqu\'à la validation.</div></div>';
@@ -4486,11 +4534,12 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         return '<div class="tm-who">À <b>' + esc(M.names[L.next.p]) + '</b> de lancer</div>' +
           (my && mine(my.p) ? '<button class="tm-undo-end" data-m="back">↺ Annuler ma dernière volée (' + (my.v == null ? esc(my.raw) : my.v) + ')</button>' : '');
       }
-      if (edit) { who = 'Correction · V' + (edit.r + 1) + ' · <b>' + esc(M.names[edit.p]) + '</b>'; }
-      else if (L.next) { who = 'À <b>' + esc(M.names[L.next.p]) + '</b> de jouer'; }
+      if (edit) { who = 'Correction · V' + (edit.r + 1) + ' · <b>' + esc(thrower(edit.leg, edit.r, edit.p)) + '</b>'; }
+      else if (L.next) { who = 'À <b>' + esc(thrower(L.idx, L.next.r, L.next.p)) + '</b> de jouer';
+        if (M.teams && L.next.r === 0) who += ' <button class="tm-swap" data-m="swap">⇄ ' + esc(thrower(L.idx, 1, L.next.p)) + ' lance d\'abord</button>'; }
       else who = '';
       var lv = lastVisit(C);
-      sub = lv && mine(lv.p) ? 'Retour annule : ' + esc(M.names[lv.p]) + ' ' + (lv.v == null ? esc(lv.raw) : lv.v) : 'Aucune volée à annuler';
+      sub = lv && mine(lv.p) ? 'Retour annule : ' + esc(thrower(lv.leg, lv.r, lv.p)) + ' ' + (lv.v == null ? esc(lv.raw) : lv.v) : 'Aucune volée à annuler';
       if (edit) sub = 'Tapez le nouveau total puis ✓. Retour annule la correction.';
       var disp = typed === '' ? '<span class="ph">total</span>' : esc(typed);
       return '<div class="tm-who' + (edit ? ' edit' : '') + '">' + who + '</div>' +
@@ -4557,9 +4606,9 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         Records.toast(v > 180 ? 'Maximum 180' : 'Ce total est impossible pour finir en 3 fléchettes');
         return;
       }
-      var wasEdit = !!edit, name = M.names[target.p];
+      var wasEdit = !!edit;
       typed = ''; edit = null;
-      if (!wasEdit) announce(C2, cell, v, name);
+      if (!wasEdit) announce(C2, cell, v, said(target.p));
       patch(); netSend();
       if (!wasEdit) photoAsk(cell.st, v);
     }
@@ -4571,7 +4620,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       if (L.pending || !L.next) return { pending: true };
       var p = L.next.p, rem = L.rem[p];
       var tot = totals(C);
-      return { wait: !mine(p), name: M.names[p], rem: rem, dbl: M.dbl, out: M.dbl ? checkout(rem) : '',
+      return { wait: !mine(p), name: thrower(L.idx, L.next.r, p), rem: rem, dbl: M.dbl, out: M.dbl ? checkout(rem) : '',
         players: M.names.map(function(nm, k){ return { name: nm, rem: L.rem[k], legs: C.w[k], avg: tot.vol[k] ? fmt1(tot.pts[k] / tot.vol[k]) : null, turn: k === p }; }) };
     }
     function camSubmit(v) {
@@ -4616,6 +4665,34 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     }
 
     // ----- Fin du match -----
+    // Doublette : chaque volée est comptée au joueur qui l'a lancée
+    function memberStats(C) {
+      var out = M.teams.map(function(t){ return t.map(function(n){ return { name: n, pts: 0, vol: 0, best: 0, co: 0, avg: 0 }; }); });
+      C.legs.forEach(function(L){
+        L.cells.forEach(function(cr, r){ cr.forEach(function(c, p){
+          if (!c || (c.st !== 'ok' && c.st !== 'win' && c.st !== 'bust')) return;
+          var n = thrower(L.idx, r, p), x = out[p].filter(function(y){ return y.name === n; })[0];
+          x.vol++;
+          if (c.st === 'bust') return;
+          x.pts += c.v; if (c.v > x.best) x.best = c.v;
+          if (c.st === 'win' && c.v > x.co) x.co = c.v;
+        }); });
+      });
+      out.forEach(function(t){ t.forEach(function(x){ x.avg = x.vol ? x.pts / x.vol : 0; }); });
+      return out;
+    }
+    // Meilleure volée et checkout vont aux records de chaque joueur, sa moyenne à son suivi. Une équipe enregistrée au club garde aussi ses records d'équipe.
+    function saveTeams(mem, rec, teamMetrics) {
+      function k(a) { return a.map(function(x){ return String(x).trim().toLowerCase(); }).sort().join('|'); }
+      mem.forEach(function(t, p){
+        t.forEach(function(x){
+          var m = {}; if (x.best > 0) m.volee = x.best; if (x.co >= 2) m.checkout = x.co;
+          try { Records.submit(rec + M.start, x.name, m); } catch(e) {}
+          try { if (x.vol >= 3 && x.avg > 0) Suivi.addResult(x.name, 'comp', { a: x.avg, n: x.vol }); } catch(e) {}
+        });
+        try { TeamRoster.getAll().forEach(function(g){ if (k(g.members) === k(M.teams[p])) Records.submit(rec + M.start, g.name, teamMetrics(p)); }); } catch(e) {}
+      });
+    }
     function finish() {
       var C = calc(); if (!C.over) return;
       var n = N(), pts = zeros(n), vol = zeros(n), best = zeros(n), co = zeros(n), c180 = zeros(n), c100 = zeros(n);
@@ -4628,7 +4705,9 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       });
       var avg = M.names.map(function(x, p){ return vol[p] ? pts[p] / vol[p] : 0; });
       var rec = M.rec || 'tr-';
-      M.names.forEach(function(nm, p){
+      var mem = M.teams ? memberStats(C) : null;
+      if (mem) saveTeams(mem, rec, function(p){ var m = {}; if (best[p] > 0) m.volee = best[p]; if (co[p] >= 2) m.checkout = co[p]; if (vol[p] >= 3) m.avg = avg[p]; return m; });
+      else M.names.forEach(function(nm, p){
         if (!mine(p)) return;   // en ligne, chaque téléphone enregistre son propre joueur
         // meilleurs scores : uniquement à la validation, pour ne pas garder une erreur de saisie corrigée ensuite
         var m = {}; if (best[p] > 0) m.volee = best[p]; if (co[p] >= 2) m.checkout = co[p]; if (vol[p] >= 3) m.avg = avg[p];
@@ -4636,7 +4715,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         try { if (typeof Suivi !== 'undefined' && Suivi && vol[p] >= 3 && avg[p] > 0) Suivi.addResult(nm, rec === 'tr-' ? 'comp' : 'jeu', { a: avg[p], n: vol[p] }); } catch(e) {}
       });
       var winner = 0; C.w.forEach(function(x, p){ if (x >= M.need) winner = p; });
-      var res = { legs: C.w, avg: avg, names: M.names.slice(), pts: pts, vol: vol, best: best, co: co, c180: c180, c100: c100, winner: winner, start: M.start };
+      var res = { legs: C.w, avg: avg, names: M.names.slice(), pts: pts, vol: vol, best: best, co: co, c180: c180, c100: c100, winner: winner, start: M.start, mem: mem };
       var cb = cbs; teardown(true);
       cb.onFinish(res);
     }
@@ -4666,6 +4745,11 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       else if (a === 'cam') openCam();
       else if (a === 'snd') { Sound.setMuted(!Sound.muted()); b.textContent = sndLabel(); if (!Sound.muted()) Sound.speak('Son activé'); }
       else if (a === 'leg') { M.cur = parseInt(b.dataset.i, 10); edit = null; typed = ''; patch(); }
+      else if (a === 'swap') {   // doublette : l'autre joueur de l'équipe commence cette manche
+        var Cs = calc(), Ls = Cs.legs[M.cur]; if (!M.teams || !Ls || !Ls.next || Ls.next.r !== 0) return;
+        var ps = Ls.next.p; M.ord = M.ord || {}; var os = M.ord[Ls.idx] || (M.ord[Ls.idx] = [0, 0]);
+        os[ps] = (os[ps] + 1) % M.teams[ps].length; patch();
+      }
       else if (a === 'bull') { setBull({ leg: M.cur, starter: parseInt(b.dataset.p, 10) }); patch(); netSend(); }
       else if (a === 'edit') {
         var r = parseInt(b.dataset.r, 10), p = parseInt(b.dataset.p, 10);
@@ -4714,6 +4798,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         var need = Math.ceil(o.legsTarget / 2);
         M = { v: 1, mid: o.mid, title: o.title, names: o.names.slice(0, 4), start: o.startScore, dbl: !!o.doubleOut, need: need, first: o.starter ? (o.starter % Math.min(o.names.length, 4)) : 0,
           legs: [{ rows: [] }], bull: null, cur: 0, rec: o.rec || 'tr-', key: KEY };
+        if (o.teams) M.teams = o.teams;
         if (o.net) M.net = { me: o.net.me, bn: 0 };
         mount(o.box, { onFinish: o.onFinish, onQuit: o.onQuit });
       },
@@ -4740,6 +4825,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     var T = null, draft = null;
     var ui = { screen: 'setup', tab: 'pools', mid: null, starter: 0, winner: null, loserLegs: 0, result: null };
     var api = { onLive: null };
+    var MAXP = 2 * TE.MAX;   // joueurs au maximum en doublette
     var FMT_OPTS = [[1, 'Une manche sèche'], [3, 'Au meilleur de 3 manches'], [5, 'Au meilleur de 5 manches'], [7, 'Au meilleur de 7 manches'], [9, 'Au meilleur de 9 manches']];
 
     function esc(s) { return escapeHtml(String(s == null ? '' : s)); }
@@ -4772,7 +4858,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     }
 
     // ----- Données -----
-    function defaults() { return { game: 501, doubleOut: true, fmt: { pool: 3, ko: 3, semi: 3, final: 5 }, consolante: true, names: ['', '', '', ''], seed: [false, false, false, false], mode: 'level', npools: 0, share: true, pools: null }; }
+    function defaults() { return { game: 501, doubleOut: true, fmt: { pool: 3, ko: 3, semi: 3, final: 5 }, consolante: true, names: ['', '', '', ''], seed: [false, false, false, false], mode: 'level', npools: 0, share: true, pools: null, kind: 'solo', draw: 'random' }; }
     function fixDraft(d) {
       var def = defaults();
       if (!d || typeof d !== 'object') return def;
@@ -4783,7 +4869,9 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       d.fmt = d.fmt || {};
       ['pool', 'ko', 'semi', 'final'].forEach(function(k){ if ([1, 3, 5, 7, 9].indexOf(d.fmt[k]) < 0) d.fmt[k] = def.fmt[k]; });
       if (!Array.isArray(d.names) || !d.names.length) d.names = def.names;
-      d.names = d.names.slice(0, TE.MAX).map(function(x){ return String(x || ''); });
+      if (d.kind !== 'duo') d.kind = 'solo';
+      if (d.draw !== 'chosen') d.draw = 'random';
+      d.names = d.names.slice(0, d.kind === 'duo' ? MAXP : TE.MAX).map(function(x){ return String(x || ''); });
       d.seed = d.names.map(function(x, i){ return !!(Array.isArray(d.seed) && d.seed[i]); });
       if (d.mode !== 'random') d.mode = 'level';
       d.npools = parseInt(d.npools, 10) || 0;
@@ -4805,8 +4893,34 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       if (dup) err = '« ' + dup + ' » est saisi deux fois.';
       else if (list.length < TE.MIN) err = 'Ajoutez au moins ' + TE.MIN + ' joueurs.';
       else if (list.length > TE.MAX) err = TE.MAX + ' joueurs au maximum.';
-      return { list: list, err: err, seeds: seeds };
+      if (draft.kind === 'duo') return duoEntry(list, dup);
+      return { list: list, err: err, seeds: seeds, n: list.length };
     }
+    // Doublette : en équipes choisies, les joueurs se suivent deux par deux dans draft.names
+    function chosen() { return draft.kind === 'duo' && draft.draw === 'chosen'; }
+    function maxNames() { return draft.kind === 'duo' ? MAXP : TE.MAX; }
+    function padPairs() {
+      while (draft.names.length < 6 || draft.names.length % 2) { draft.names.push(''); }
+      draft.seed = draft.names.map(function(x, i){ return !!draft.seed[i]; });
+    }
+    function duoEntry(list, dup) {
+      var o = { list: list, err: '', seeds: [], teams: null, n: Math.floor(list.length / 2), odd: !!(list.length % 2) }, lone = 0;
+      if (chosen()) {
+        o.teams = []; o.odd = false;
+        for (var i = 0; i < draft.names.length; i += 2) {
+          var mb = [draft.names[i], draft.names[i + 1] || ''].map(function(x){ return x.trim(); }).filter(Boolean);
+          if (mb.length === 1) lone = lone || i / 2 + 1;
+          if (mb.length === 2) { o.teams.push(mb); if (draft.seed[i]) o.seeds.push(TE.teamName(mb)); }
+        }
+        o.n = o.teams.length;
+      }
+      if (dup) o.err = '« ' + dup + ' » est saisi deux fois.';
+      else if (lone) o.err = 'Il manque un joueur dans l\'équipe ' + lone + '.';
+      else if (o.n < TE.MIN) o.err = chosen() ? 'Formez au moins ' + TE.MIN + ' équipes.' : 'Ajoutez au moins ' + (2 * TE.MIN) + ' joueurs, pour former ' + TE.MIN + ' équipes.';
+      return o;
+    }
+    function who(duo) { return duo ? 'équipes' : 'joueurs'; }
+    function teamMap(teams) { var o = {}; teams.forEach(function(t){ o[TE.teamName(t)] = t; }); return o; }
     function sizesText(sizes) {
       var c = {}; sizes.forEach(function(s){ c[s] = (c[s] || 0) + 1; });
       return Object.keys(c).map(Number).sort(function(a, b){ return b - a; }).map(function(s){ return c[s] + (c[s] > 1 ? ' poules' : ' poule') + ' de ' + s; }).join(' et ');
@@ -4825,52 +4939,73 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     }
     function setupHtml() {
       var d = draft, h = backBar('← Accueil', 'data-go="home"', 'Compétition') + '<div id="t-offer">' + offerHtml() + '</div>';
-      h += '<div class="card">';
-      h += '<div class="setup-section"><label class="field-label">Jeu</label><div class="mode-grid-3" id="t-game-grid">' +
-        [501, 301, 701].map(function(g){ return '<div class="score-mode-card' + (d.game === g ? ' selected' : '') + '" data-act="game" data-g="' + g + '"><div class="big">' + g + '</div></div>'; }).join('') + '</div></div>';
-      h += toggleHtml('doubleOut', d.doubleOut, 'Sortie sur double obligatoire');
-      h += '<button class="tool-btn" style="width:100%;margin:6px 0 4px;" data-act="ffd">Appliquer les réglages de l\'Open National FFD</button>' +
-        '<div class="hint" style="margin:0 0 10px;text-align:left;">501, sortie sur double, poules en 3 manches, tableau en 5, demi-finales et finale en 7 (9 pour le masculin : à régler ci-dessous). Tout reste modifiable.</div>';
+      function opt(act, v, on, title, sub) { return '<button type="button" class="opt' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-act="' + act + '" data-v="' + v + '"><b>' + title + '</b><span>' + sub + '</span></button>'; }
+      var duo = d.kind === 'duo';
+      h += '<div class="card"><div class="setup-section"><label class="field-label">Format</label><div class="opt-grid g2">' +
+        opt('kind', 'solo', !duo, 'Individuel', 'Chacun pour soi') + opt('kind', 'duo', duo, 'Doublette', 'Équipes de deux') + '</div></div>' +
+        '<div class="setup-section"><label class="field-label">Jeu</label><div class="mode-grid-3" id="t-game-grid">' +
+        [501, 301, 701].map(function(g){ return '<div class="score-mode-card' + (d.game === g ? ' selected' : '') + '" data-act="game" data-g="' + g + '"><div class="big">' + g + '</div></div>'; }).join('') + '</div></div></div>';
+      h += '<div class="card" style="margin-top:12px;">';
+      if (duo) h += '<div class="setup-section"><label class="field-label">Équipes</label><div class="opt-grid g2">' +
+        opt('draw', 'random', d.draw === 'random', 'Tirées au sort', 'L\'application forme les équipes') + opt('draw', 'chosen', chosen(), 'Choisies', 'Vous formez les équipes') + '</div></div>';
+      h += '<div id="t-roster-box"></div><label class="field-label" style="margin-top:14px;">' + (chosen() ? 'Composition des équipes' : 'Liste des joueurs') + ' <span id="t-count"></span></label><div id="t-names"></div>' +
+        '<button class="tool-btn" style="width:100%;margin-top:4px;" data-act="addp">+ Ajouter ' + (chosen() ? 'une équipe' : 'un joueur') + '</button>' +
+        (duo && !chosen() ? '' : '<div class="hint" style="margin:8px 0 0;text-align:left;">☆ = tête de série : les têtes de série sont placées dans des poules différentes.</div>') +
+        '<div id="t-struct"></div>' +
+        '<button class="tool-btn primary" style="width:100%;font-size:16px;margin-top:12px;" id="t-compose" data-act="compose">' + (duo && !chosen() ? 'Tirer les équipes et les poules' : 'Composer les poules') + '</button></div>';
+      // Réglages repliés : les valeurs habituelles conviennent à la plupart des soirées
+      h += '<details class="card t-rules t-set" id="t-set" style="margin-top:12px;"' + (ui.setOpen ? ' open' : '') + '><summary>Réglages<small id="t-set-sum">' + esc(setText()) + '</small></summary><div style="margin-top:12px;">';
+      h += toggleHtml('doubleOut', d.doubleOut, 'Sortie sur double obligatoire') + toggleHtml('consolante', d.consolante, 'Consolante pour les éliminés');
       h += '<div class="setup-section" style="margin-top:10px;"><label class="field-label">Matchs de poule</label>' + fmtSelect('t-fmt-pool', d.fmt.pool) + '</div>';
       h += '<div class="setup-section"><label class="field-label">Tableau final (jusqu\'aux quarts de finale)</label>' + fmtSelect('t-fmt-ko', d.fmt.ko) + '</div>';
       h += '<div class="setup-section"><label class="field-label">Demi-finales</label>' + fmtSelect('t-fmt-semi', d.fmt.semi) + '</div>';
       h += '<div class="setup-section"><label class="field-label">Finale</label>' + fmtSelect('t-fmt-final', d.fmt.final) + '</div>';
-      h += toggleHtml('consolante', d.consolante, 'Consolante pour les éliminés');
-      h += '</div>';
+      h += '<div class="setup-section"><label class="field-label">' + (duo && !chosen() ? 'Tirage des équipes et des poules' : 'Répartition dans les poules') + '</label>' +
+        '<select class="text-field" id="t-mode"><option value="level"' + (d.mode === 'level' ? ' selected' : '') + '>Équilibré selon le niveau</option><option value="random"' + (d.mode === 'random' ? ' selected' : '') + '>Entièrement au hasard</option></select></div>';
+      if (!duo || chosen()) h += '<button class="tool-btn" style="width:100%;margin:0 0 10px;" data-act="autoseed">Têtes de série automatiques (victoires en tournoi)</button>';
+      h += '<button class="tool-btn" style="width:100%;margin:0 0 4px;" data-act="ffd">Appliquer les réglages de l\'Open National FFD</button>' +
+        '<div class="hint" style="margin:0;text-align:left;">501, sortie sur double, poules en 3 manches, tableau en 5, demi-finales et finale en 7 (9 pour le masculin : à régler ci-dessus). Tout reste modifiable.</div></div></details>';
       h += '<details class="card t-rules" style="margin-top:12px;"><summary>Comment se déroule le tournoi</summary>' +
-        '<p>Dans chaque poule (3 ou 4 joueurs, 5 pour une poule unique), chacun rencontre tous les autres. Tous les matchs de la poule doivent être joués avant le classement : les deux premiers sont alors qualifiés. En cas d\'égalité de victoires : nombre de manches gagnées, puis confrontation directe, puis différence de manches.</p>' +
-        '<p>Deux qualifiés par poule rejoignent le tableau final (huitièmes, quarts, demi-finales, finale selon le nombre de joueurs). Les autres peuvent disputer une consolante.</p></details>';
-      h += '<div class="card" style="margin-top:12px;"><label class="field-label">Joueurs <span id="t-count"></span></label><div id="t-names"></div>' +
-        '<button class="tool-btn" style="width:100%;margin-top:4px;" data-act="addp">+ Ajouter un joueur</button>' +
-        '<div class="hint" style="margin:6px 0 0;text-align:left;">☆ = tête de série : les têtes de série sont placées dans des poules différentes.</div>' +
-        '<button class="tool-btn" style="width:100%;margin-top:8px;" data-act="autoseed">Têtes de série automatiques (victoires en tournoi)</button>' +
-        '<div id="t-roster-box"></div>' +
-        '<div class="setup-section" style="margin-top:14px;"><label class="field-label">Répartition dans les poules</label>' +
-        '<select class="text-field" id="t-mode"><option value="level"' + (d.mode === 'level' ? ' selected' : '') + '>Équilibrée selon le niveau</option><option value="random"' + (d.mode === 'random' ? ' selected' : '') + '>Tirage au sort</option></select></div>' +
-        '<div id="t-struct"></div>' +
-        '<button class="tool-btn primary" style="width:100%;font-size:16px;margin-top:12px;" id="t-compose" data-act="compose">Composer les poules</button></div>';
+        (duo ? '<p>En doublette, les deux équipes lancent à tour de rôle, et les deux joueurs d\'une équipe aussi : une volée chacun, sur le même score. Une équipe compte comme un joueur dans les poules et les tableaux.</p>' : '') +
+        '<p>Dans chaque poule (3 ou 4 ' + who(duo) + ', 5 pour une poule unique), on rencontre tous les autres. Tous les matchs de la poule doivent être joués avant le classement : les deux premiers sont alors qualifiés. En cas d\'égalité de victoires : nombre de manches gagnées, puis confrontation directe, puis différence de manches.</p>' +
+        '<p>Deux qualifiés par poule rejoignent le tableau final (huitièmes, quarts, demi-finales, finale selon le nombre de participants). Les autres peuvent disputer une consolante.</p></details>';
       return h;
     }
+    function setText() {
+      var f = draft.fmt; function m(x) { return x === 1 ? 'manche sèche' : 'meilleur de ' + x; }
+      return (draft.doubleOut ? 'Sortie double' : 'Sortie simple') + ' · poules : ' + m(f.pool) + ' · finale : ' + m(f.final) + (draft.consolante ? ' · consolante' : '');
+    }
+    function nameInput(i, ph) { return '<input class="text-field t-name-input" type="text" data-i="' + i + '" placeholder="' + ph + '" aria-label="' + ph + '" maxlength="14" value="' + esc(draft.names[i]) + '">'; }
+    function seedBtn(i) { return '<button class="t-rm t-seed' + (draft.seed[i] ? ' on' : '') + '" data-act="seed" data-i="' + i + '" aria-pressed="' + (draft.seed[i] ? 'true' : 'false') + '" aria-label="Tête de série" title="Tête de série">' + (draft.seed[i] ? '★' : '☆') + '</button>'; }
     function renderNames() {
       var box = document.getElementById('t-names'); if (!box) return;
-      box.innerHTML = draft.names.map(function(nm, i){
-        return '<div class="player-row"><input class="text-field t-name-input" type="text" data-i="' + i + '" placeholder="Nom du joueur" maxlength="14" value="' + esc(nm) + '">' +
-          '<button class="t-rm t-seed' + (draft.seed[i] ? ' on' : '') + '" data-act="seed" data-i="' + i + '" aria-pressed="' + (draft.seed[i] ? 'true' : 'false') + '" aria-label="Tête de série" title="Tête de série">' + (draft.seed[i] ? '★' : '☆') + '</button>' +
+      if (chosen()) {
+        padPairs();
+        var hh = '';
+        for (var k = 0; k < draft.names.length; k += 2) hh += '<div class="t-duo"><div class="t-duo-h"><b>Équipe ' + (k / 2 + 1) + '</b>' + seedBtn(k) +
+          '<button class="t-rm" data-act="rmp" data-i="' + k + '" aria-label="Retirer cette équipe">✕</button></div><div class="t-duo-r">' + nameInput(k, 'Joueur 1') + '<span>&amp;</span>' + nameInput(k + 1, 'Joueur 2') + '</div></div>';
+        box.innerHTML = hh;
+      } else box.innerHTML = draft.names.map(function(nm, i){
+        return '<div class="player-row">' + nameInput(i, 'Nom du joueur') + (draft.kind === 'duo' ? '' : seedBtn(i)) +
           '<button class="t-rm" data-act="rmp" data-i="' + i + '" aria-label="Retirer ce joueur">✕</button></div>';
       }).join('');
       box.querySelectorAll('.t-name-input').forEach(function(inp){ attachRoster(inp); });
       refreshSetup();
     }
     function refreshSetup() {
-      var v = validNames(), n = v.list.length;
-      var cnt = document.getElementById('t-count'); if (cnt) cnt.textContent = n ? '(' + n + ')' : '';
-      // joueurs habituels non encore choisis
+      var v = validNames(), n = v.n, duo = draft.kind === 'duo', cn = chosen() ? n : v.list.length;
+      var cnt = document.getElementById('t-count'); if (cnt) cnt.textContent = cn ? '(' + cn + ')' : '';
+      var ss = document.getElementById('t-set-sum'); if (ss) ss.textContent = setText();
+      // joueurs habituels : un toucher ajoute, un autre retire
       var rb = document.getElementById('t-roster-box');
       if (rb) {
-        var chosen = {}; draft.names.forEach(function(x){ if (x.trim()) chosen[norm(x)] = 1; });
-        var avail = PlayerRoster.getAll().filter(function(x){ return !chosen[norm(x)]; });
-        rb.innerHTML = avail.length ? '<div class="field-label" style="margin-top:14px;">Joueurs habituels (touchez pour ajouter)</div><div style="display:flex;flex-wrap:wrap;gap:6px;">' +
-          avail.map(function(x){ return '<button class="pick-chip" data-act="rost" data-n="' + esc(x) + '">' + esc(x) + '</button>'; }).join('') + '</div>' : '';
+        var inIt = {}; draft.names.forEach(function(x){ if (x.trim()) inIt[norm(x)] = 1; });
+        var all = PlayerRoster.getAll();
+        var pairs = chosen() ? TeamRoster.getAll().filter(function(t){ return t.members.length === 2 && !t.members.some(function(x){ return inIt[norm(x)]; }); }) : [];
+        rb.innerHTML = (all.length ? '<label class="field-label">Qui joue ? Touchez les joueurs présents</label><div class="t-pick">' +
+          all.map(function(x){ var on = !!inIt[norm(x)]; return '<button class="pick-chip' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-act="rost" data-n="' + esc(x) + '">' + esc(x) + '</button>'; }).join('') + '</div>' : '') +
+          (pairs.length ? '<label class="field-label" style="margin-top:12px;">Équipes du club</label><div class="t-pick">' +
+          pairs.map(function(t){ return '<button class="pick-chip" data-act="rostteam" data-n="' + esc(t.name) + '">' + esc(t.name) + ' (' + esc(t.members.join(' & ')) + ')</button>'; }).join('') + '</div>' : '');
       }
       var st = document.getElementById('t-struct'), btn = document.getElementById('t-compose');
       if (!st || !btn) return;
@@ -4880,9 +5015,9 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var html = '';
       if (opts.length > 1) {
         html += '<div class="setup-section" style="margin-top:10px;"><label class="field-label">Nombre de poules</label><select class="text-field" id="t-npools">' +
-          opts.map(function(o){ return '<option value="' + o + '"' + (o === p ? ' selected' : '') + '>' + o + ' poules (' + TE.poolSizes(n, o).join(' + ') + ' joueurs)</option>'; }).join('') + '</select></div>';
+          opts.map(function(o){ return '<option value="' + o + '"' + (o === p ? ' selected' : '') + '>' + o + ' poules (' + TE.poolSizes(n, o).join(' + ') + ' ' + who(duo) + ')</option>'; }).join('') + '</select></div>';
       }
-      html += '<p class="t-struct"><b>' + n + ' joueurs</b> : ' + sizesText(TE.poolSizes(n, p)) + '. ' + q + ' qualifiés pour le tableau final (' + koRoundText(q) + ')' +
+      html += '<p class="t-struct"><b>' + (duo ? v.list.length + ' joueurs, ' + n + ' équipes' + (v.odd ? ' dont une de trois' : '') : n + ' joueurs') + '</b> : ' + sizesText(TE.poolSizes(n, p)) + '. ' + q + ' qualifiés pour le tableau final (' + koRoundText(q) + ')' +
         (draft.consolante && others >= 2 ? ', consolante pour les ' + others + ' autres.' : '.') + '</p>';
       st.innerHTML = html;
       btn.disabled = false; btn.style.opacity = '';
@@ -4891,12 +5026,20 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     function compose() {
       var v = validNames();
       if (v.err) { toast(v.err); return; }
-      var n = v.list.length, opts = TE.poolCounts(n), p = opts.indexOf(draft.npools) >= 0 ? draft.npools : opts[0];
+      var n = v.n, opts = TE.poolCounts(n), p = opts.indexOf(draft.npools) >= 0 ? draft.npools : opts[0];
       var levelOf = draft.mode === 'level' ? function(nm){
         var t = Records.personalBest('tr-' + draft.game, nm, 'avg');
         return (typeof t === 'number' && isFinite(t)) ? t : Records.personalBest('x01-' + draft.game, nm, 'avg');
       } : null;
-      draft.pools = TE.drawPools(v.list, p, levelOf, null, v.seeds);
+      if (draft.kind === 'duo') {
+        var dt = v.teams ? { teams: v.teams, hats: false } : TE.drawTeams(v.list, levelOf), map = teamMap(dt.teams);
+        var teamLevel = levelOf && function(nm){   // niveau d'une équipe : moyenne des niveaux connus de ses joueurs
+          var l = map[nm].map(levelOf).filter(function(x){ return typeof x === 'number' && isFinite(x); });
+          return l.length ? l.reduce(function(a, b){ return a + b; }, 0) / l.length : null;
+        };
+        draft.pools = TE.drawPools(Object.keys(map), p, teamLevel, null, v.seeds);
+        draft.pools.teams = map; draft.pools.drawn = !v.teams; draft.pools.hats = dt.hats;
+      } else draft.pools = TE.drawPools(v.list, p, levelOf, null, v.seeds);
       draft.pools.mode = draft.mode;
       saveDraft(); go('preview');
     }
@@ -4905,14 +5048,16 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     function previewHtml() {
       var d = draft, dp = d.pools, pools = dp.pools, n = 0;
       pools.forEach(function(p){ n += p.players.length; });
-      var q = 2 * pools.length, others = n - q;
+      var q = 2 * pools.length, others = n - q, duo = !!dp.teams, trio = duo && Object.keys(dp.teams).some(function(k){ return dp.teams[k].length > 2; });
       var h = backBar('← Modifier', 'data-act="back-setup"', 'Poules');
       var how = dp.mode === 'random' ? 'Tirage au sort.' : (dp.usedLevel ? 'Répartition équilibrée selon les moyennes connues au club (les joueurs sans moyenne sont placés au milieu).' : 'Pas assez de moyennes connues au club : tirage au sort.');
-      h += '<div class="card"><div class="t-struct" style="margin:0;"><b>' + n + ' joueurs</b> : ' + sizesText(pools.map(function(p){ return p.players.length; })) + '. ' + q + ' qualifiés (' + koRoundText(q) + ')' +
+      if (duo) how = (dp.drawn ? (dp.hats ? 'Équipes tirées au sort en deux chapeaux : dans chacune, un joueur parmi les meilleures moyennes et un parmi les autres.' : 'Équipes tirées au sort.') + (trio ? ' Nombre impair : une équipe de trois, qui lance à tour de rôle.' : '') + '<br>' : '') +
+        (dp.usedLevel ? 'Poules équilibrées selon les moyennes connues au club.' : 'Poules tirées au sort.');
+      h += '<div class="card"><div class="t-struct" style="margin:0;"><b>' + n + ' ' + who(duo) + '</b> : ' + sizesText(pools.map(function(p){ return p.players.length; })) + '. ' + q + ' qualifiés (' + koRoundText(q) + ')' +
         (d.consolante && others >= 2 ? ', consolante pour les ' + others + ' autres' : '') + '.<br>' + how +
         (dp.seeds && dp.seeds.length ? '<br>★ Têtes de série : ' + dp.seeds.map(esc).join(', ') + ' (' + (dp.seeds.length <= pools.length ? 'chacune dans une poule différente' : 'plus de têtes de série que de poules : certaines se retrouvent ensemble') + ').' : '') + '</div></div>';
       pools.forEach(function(p){
-        h += '<div class="card" style="margin-top:10px;"><div class="t-pool-head"><h3>Poule ' + p.id + '</h3><span class="hint" style="margin:0;">' + p.players.length + ' joueurs</span></div>';
+        h += '<div class="card" style="margin-top:10px;"><div class="t-pool-head"><h3>Poule ' + p.id + '</h3><span class="hint" style="margin:0;">' + p.players.length + ' ' + who(duo) + '</span></div>';
         p.players.forEach(function(nm){
           var lv = dp.levels && dp.levels[nm];
           h += '<div class="team-line"><span class="tl-txt"><span class="tl-name">' + (dp.seeds && dp.seeds.indexOf(nm) >= 0 ? '<span style="color:var(--gold);">★</span> ' : '') + esc(nm) + '</span></span>' + (typeof lv === 'number' ? '<span class="tl-mem">moy. ' + fmtNum(lv) + '</span>' : '') + '</div>';
@@ -4921,7 +5066,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       });
       if (canShare()) h += '<div class="card" style="margin-top:10px;">' + toggleHtml('share', d.share !== false, 'Partager avec les autres téléphones') +
         '<div class="hint" style="margin:0;text-align:left;">Pour jouer sur plusieurs cibles : chaque téléphone rejoint le tournoi depuis « Compétition », joue son match et envoie le résultat.</div></div>';
-      h += '<div class="util-row" style="margin-top:14px;"><button class="tool-btn" data-act="compose">Refaire le tirage</button><button class="tool-btn primary" data-act="launch">Lancer le tournoi</button></div>';
+      h += '<div class="util-row" style="margin-top:14px;"><button class="tool-btn" data-act="compose">' + (duo && !dp.drawn ? 'Refaire les poules' : 'Refaire le tirage') + '</button><button class="tool-btn primary" data-act="launch">Lancer le tournoi</button></div>';
       return h;
     }
 
@@ -4934,7 +5079,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var h = '<div class="t-match' + (m.playable && !cs ? ' playable' : '') + '"><div class="t-match-head"><span>' + esc(m.label) + '</span><span>' + fmtText(m.fmt) + '</span></div>';
       h += line(m.a, r ? r.la : '', aw, bw) + line(m.b, r ? r.lb : '', bw, aw);
       if (r && r.av) h += '<div class="t-avg">Moyennes (3 fléchettes) : ' + fmtNum(r.av[0]) + ' · ' + fmtNum(r.av[1]) + '</div>';
-      if (cs) h += '<div class="t-avg" style="font-weight:700;">' + (cs.kind === 'match' ? 'En cours sur une autre cible' : 'Un des joueurs est en match sur une autre cible') + '</div>' +
+      if (cs) h += '<div class="t-avg" style="font-weight:700;">' + (cs.kind === 'match' ? 'En cours sur une autre cible' : (T.teams ? 'Une des équipes est' : 'Un des joueurs est') + ' en match sur une autre cible') + '</div>' +
         (cs.kind === 'match' ? '<div class="t-actions"><button class="tool-btn" data-act="unclaim" data-id="' + m.id + '">Libérer le match</button></div>' : '');
       else if (m.playable) h += '<div class="t-actions"><button class="tool-btn primary" data-act="play" data-id="' + m.id + '">Jouer</button><button class="tool-btn" data-act="manual" data-id="' + m.id + '">Saisir le résultat</button></div>';
       else if (r && m.editable) h += '<div class="t-actions"><button class="tool-btn" data-act="manual" data-id="' + m.id + '">Modifier le résultat</button></div>';
@@ -4945,13 +5090,13 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var v = TE.poolView(T, pool), byId = {};
       TE.allMatches(T).forEach(function(m){ byId[m.id] = m; });
       var h = '<div class="card" style="margin-bottom:12px;"><div class="t-pool-head"><h3>Poule ' + pool.id + '</h3><span class="hint" style="margin:0;">' + v.played + ' / ' + v.total + ' matchs</span></div>';
-      h += '<table class="t-table"><thead><tr><th></th><th>Joueur</th><th>V</th><th>D</th><th>+/−</th><th></th></tr></thead><tbody>';
+      h += '<table class="t-table"><thead><tr><th></th><th>' + (T.teams ? 'Équipe' : 'Joueur') + '</th><th>V</th><th>D</th><th>+/−</th><th></th></tr></thead><tbody>';
       v.rows.forEach(function(r){
         h += '<tr><td class="num">' + r.rank + '</td><td>' + esc(r.name) + '</td><td>' + r.w + '</td><td>' + r.l + '</td><td>' + (r.diff > 0 ? '+' : '') + r.diff + '</td><td>' + statusChip(r.status) + '</td></tr>';
       });
       h += '</tbody></table>';
       if (!v.complete) h += '<div class="hint" style="text-align:left;">Classement provisoire : il sera définitif, et les deux qualifiés connus, quand les ' + v.total + ' matchs de la poule auront été joués.</div>';
-      if (v.tie) h += '<div class="hint" style="text-align:left;">Égalité parfaite entre deux joueurs : départagés au tirage au sort.</div>';
+      if (v.tie) h += '<div class="hint" style="text-align:left;">Égalité parfaite entre deux ' + who(T.teams) + ' : place attribuée au tirage au sort.</div>';
       v.matches.forEach(function(m){ h += matchHtml(byId[m.id]); });
       return h + '</div>';
     }
@@ -4969,14 +5114,21 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     }
     function podiumHtml() {
       var pd = TE.podium(T); if (!pd) return '';
-      var h = '<div class="card t-podium" style="margin-bottom:12px;"><div class="hint" style="margin:0;">Champion</div><div class="t-champ-name">' + esc(pd.champion) + '</div>';
-      h += '<div class="t-pod-line">Finaliste : ' + esc(pd.finalist) + '</div>';
+      var h = '<div class="card t-podium" style="margin-bottom:12px;"><div class="hint" style="margin:0;">' + (T.teams ? 'Champions' : 'Champion') + '</div><div class="t-champ-name">' + esc(pd.champion) + '</div>';
+      h += '<div class="t-pod-line">' + (T.teams ? 'Finalistes' : 'Finaliste') + ' : ' + esc(pd.finalist) + '</div>';
       if (pd.semis.length) h += '<div class="t-pod-line">Demi-finalistes : ' + pd.semis.map(esc).join(', ') + '</div>';
       if (pd.con) h += '<div class="t-pod-line">Consolante : ' + esc(pd.con.winner) + '</div>';
       return h + '</div>';
     }
+    // Prochain match prêt à jouer : évite de chercher dans les poules et les tableaux
+    function nextHtml() {
+      var l = TE.allMatches(T).filter(function(m){ return m.playable && !claimState(m); }).map(function(m, i){ return { m: m, o: m.tour || m.r || 0, i: i }; });
+      if (!l.length) return '';
+      l.sort(function(a, b){ return (a.o - b.o) || (a.i - b.i); });
+      return '<div class="card t-next" style="margin-bottom:12px;"><div class="t-pool-head"><h3>Prochain match</h3>' + (l.length > 1 ? '<span class="hint" style="margin:0;">' + l.length + ' matchs prêts</span>' : '') + '</div>' + matchHtml(l[0].m) + '</div>';
+    }
     function runHtml() {
-      var ph = TE.phase(T), h = backBar('← Accueil', 'data-go="home"', 'Tournoi ' + T.game) + syncHtml() + offerHtml();
+      var ph = TE.phase(T), h = backBar('← Accueil', 'data-go="home"', 'Tournoi ' + T.game + (T.teams ? ' en doublette' : '')) + syncHtml() + offerHtml();
       var pr = TE.progress(T);
       if (ph === 'done') h += podiumHtml();
       else if (ph === 'pools' && TE.poolsDone(T)) {
@@ -4987,6 +5139,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       } else if (ph === 'pools') {
         h += '<div class="t-struct" style="margin:0 0 10px;text-align:center;">Phase de poules : ' + pr.done + ' / ' + pr.total + ' matchs joués</div>';
       }
+      h += nextHtml();
       var tabs = [['pools', 'Poules'], ['ko', 'Tableau']]; if (T.con) tabs.push(['con', 'Consolante']);
       if (!tabs.some(function(t){ return t[0] === ui.tab; })) ui.tab = 'pools';
       h += '<div class="game-tabs">' + tabs.map(function(t){ return '<button class="game-tab' + (ui.tab === t[0] ? ' active' : '') + '" data-act="tab" data-t="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
@@ -5008,7 +5161,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         [m.a, m.b].map(function(nm, i){ return '<div class="mult-btn s' + (ui.starter === i ? ' active' : '') + '" role="button" tabindex="0" data-act="starter" data-s="' + i + '">' + esc(nm) + '</div>'; }).join('') +
         '</div><button class="tool-btn" style="width:100%;margin:0 0 8px;" data-act="coin">Tirer à pile ou face</button>' +
         '<div class="hint" style="margin:0 0 12px;text-align:left;">Les manches suivantes sont lancées à tour de rôle' + (TE.need(m.fmt) > 1 ? ' ; la manche décisive se joue à la bulle (le plus près du centre commence).' : '.') + '</div>' +
-        '<button class="tool-btn primary" style="width:100%;font-size:16px;" data-act="go">Commencer le match</button></div>';
+        '<button class="tool-btn primary" style="width:100%;font-size:16px;" data-act="go">Commencer le match</button>' + (T.teams ? '<div class="hint" style="margin:10px 0 0;text-align:left;">Dans chaque équipe, on lance à tour de rôle. Pendant le match, l\'application indique qui lance ; l\'ordre se change au début de chaque manche.</div>' : '') + '</div>';
       return h;
     }
 
@@ -5035,10 +5188,12 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     function resultHtml() {
       var m = TE.find(T, ui.result.id), r = m && m.res;
       if (!r) return '<div class="card"><p class="hint">Résultat introuvable.</p><button class="tool-btn primary" data-act="cancel">Retour au tournoi</button></div>';
-      var h = '<div class="winner-block"><div class="hint" style="margin:0;">' + esc(m.label) + '</div><div class="wname">' + esc(r.win) + '</div><div class="hint" style="margin:0;">gagne ' + Math.max(r.la, r.lb) + ' – ' + Math.min(r.la, r.lb) + ' contre ' + esc(r.lose) + '</div></div>';
+      var h = '<div class="winner-block"><div class="hint" style="margin:0;">' + esc(m.label) + '</div><div class="wname">' + esc(r.win) + '</div><div class="hint" style="margin:0;">' + (T.teams ? 'gagnent ' : 'gagne ') + Math.max(r.la, r.lb) + ' – ' + Math.min(r.la, r.lb) + ' contre ' + esc(r.lose) + '</div></div>';
       h += '<div class="card">';
-      [[r.a, r.la, r.av ? r.av[0] : null], [r.b, r.lb, r.av ? r.av[1] : null]].forEach(function(x){
+      var mem = ui.result.mem;
+      [[r.a, r.la, r.av ? r.av[0] : null], [r.b, r.lb, r.av ? r.av[1] : null]].forEach(function(x, i){
         h += '<div class="stat-line"><span>' + esc(x[0]) + '</span><span>' + x[1] + ' manche' + (x[1] > 1 ? 's' : '') + (x[2] !== null ? ' · moy. ' + fmtNum(x[2]) : '') + '</span></div>';
+        if (mem && mem[i]) mem[i].forEach(function(y){ h += '<div class="stat-line t-mem"><span>' + esc(y.name) + '</span><span>moy. ' + fmtNum(y.avg) + ' · meilleure volée ' + y.best + '</span></div>'; });
       });
       h += '</div><button class="tool-btn primary" style="width:100%;margin-top:16px;" data-act="cancel">Retour au tournoi</button>';
       return h;
@@ -5072,7 +5227,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     }
     function onLiveFinish(res) {
       var id = T.live && T.live.id; T.live = null;
-      moveOut(); ui.screen = 'result'; ui.result = { id: id };
+      moveOut(); ui.screen = 'result'; ui.result = { id: id, mem: res.mem };
       var err = id ? TE.record(T, id, res.legs[0], res.legs[1], res.avg, 'live') : 'Match introuvable.';
       saveT();
       if (!err) pushResult(id);
@@ -5094,14 +5249,14 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         T.live = { id: m.id, starter: ui.starter }; saveT();
         ui.screen = 'live';
         moveIn();
-        PDCMatch.start({ box: liveBox, mid: m.id, names: [m.a, m.b], startScore: T.game, doubleOut: T.doubleOut, legsTarget: m.fmt, starter: ui.starter,
+        PDCMatch.start({ box: liveBox, mid: m.id, names: [m.a, m.b], teams: T.teams ? [TE.membersOf(T, m.a), TE.membersOf(T, m.b)] : null, startScore: T.game, doubleOut: T.doubleOut, legsTarget: m.fmt, starter: ui.starter,
           title: m.label + ' · ' + fmtText(m.fmt), onFinish: onLiveFinish, onQuit: onLiveQuit });
         try { window.scrollTo(0, 0); } catch(e) {}
       }
       if (T.shared && canShare()) {
         claimMatch(m).then(function(r){
           if (r === 'match') { toast('Ce match est déjà en cours sur une autre cible'); pull(); go('run'); }
-          else if (r === 'joueur') { toast('Un des joueurs est en match sur une autre cible'); pull(); go('run'); }
+          else if (r === 'joueur') { toast((T.teams ? 'Une des équipes est' : 'Un des joueurs est') + ' en match sur une autre cible'); pull(); go('run'); }
           else proceed();
         }, function(){ toast('Hors connexion : match lancé sans réservation de la cible'); proceed(); });
       } else proceed();
@@ -5130,12 +5285,15 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       if (net.r === 'offline' || net.w === 'offline') return 'offline';
       return (net.r === 'ok' || net.w === 'ok') ? 'ok' : 'idle';
     }
-    function cfgOf(t) { return { v: 1, id: t.id, date: t.date, game: t.game, doubleOut: t.doubleOut, fmt: t.fmt, consolante: t.consolante, pools: t.pools, levels: t.levels || {}, usedLevel: !!t.usedLevel, players: t.players, tb: t.tb }; }
-    function resOut(r) { return { a: r.a, b: r.b, la: r.la, lb: r.lb, win: r.win, lose: r.lose, av: r.av ? r.av[0].toFixed(2) + '|' + r.av[1].toFixed(2) : '', src: r.src || 'manual' }; }
+    function cfgOf(t) { return { v: 1, id: t.id, date: t.date, game: t.game, doubleOut: t.doubleOut, fmt: t.fmt, consolante: t.consolante, pools: t.pools, levels: t.levels || {}, usedLevel: !!t.usedLevel, players: t.players, teams: t.teams || null, tb: t.tb }; }
+    // Les règles de la base limitent un nom à 20 caractères : une équipe y est désignée par son rang dans T.players
+    function wire(n) { return T && T.teams ? 'eq' + T.players.indexOf(n) : n; }
+    function unwire(n) { var m = T && T.teams && /^eq(\d+)$/.exec(n); return (m && T.players[+m[1]]) || n; }
+    function resOut(r) { return { a: wire(r.a), b: wire(r.b), la: r.la, lb: r.lb, win: wire(r.win), lose: wire(r.lose), av: r.av ? r.av[0].toFixed(2) + '|' + r.av[1].toFixed(2) : '', src: r.src || 'manual' }; }
     function resIn(o) {
       var av = null;
       if (o.av && String(o.av).indexOf('|') > 0) { var p = String(o.av).split('|').map(Number); if (isFinite(p[0]) && isFinite(p[1])) av = p; }
-      return { a: o.a, b: o.b, la: +o.la, lb: +o.lb, win: o.win, lose: o.lose, av: av, src: o.src || 'manual' };
+      return { a: unwire(o.a), b: unwire(o.b), la: +o.la, lb: +o.lb, win: unwire(o.win), lose: unwire(o.lose), av: av, src: o.src || 'manual' };
     }
     function parseJ(o) { if (!o || !o.j) return null; try { return JSON.parse(o.j); } catch(e) { return null; } }
     function fullOut(t) {
@@ -5174,18 +5332,18 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
           busy[c.a] = 1; busy[c.b] = 1; if (k === m.id) same = true;
         });
         if (same) return 'match';
-        if (busy[m.a] || busy[m.b]) return 'joueur';
-        return call('PUT', '/live/' + m.id, { by: DEVICE, t: Date.now(), a: m.a, b: m.b }).then(function(){ return null; });
+        if (busy[wire(m.a)] || busy[wire(m.b)]) return 'joueur';
+        return call('PUT', '/live/' + m.id, { by: DEVICE, t: Date.now(), a: wire(m.a), b: wire(m.b) }).then(function(){ return null; });
       });
     }
     function claimState(m) {
       if (!T || !T.shared) return null;
       var c = net.claims[m.id];
       if (c) return c.by === DEVICE ? null : { kind: 'match' };
-      var busy = false;
+      var busy = false, wa = wire(m.a), wb = wire(m.b);
       Object.keys(net.claims).forEach(function(k){
         var x = net.claims[k];
-        if (x.by !== DEVICE && (x.a === m.a || x.b === m.a || x.a === m.b || x.b === m.b)) busy = true;
+        if (x.by !== DEVICE && (x.a === wa || x.b === wa || x.a === wb || x.b === wb)) busy = true;
       });
       return busy ? { kind: 'joueur' } : null;
     }
@@ -5242,7 +5400,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var o = net.offer; if (!o) return '';
       var dd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(o.date || '');
       return '<div class="card" style="margin-bottom:12px;border:2px solid var(--gold);"><div style="font-weight:700;margin-bottom:4px;">Un tournoi est en cours sur un autre téléphone</div>' +
-        '<div class="t-struct" style="margin:0 0 10px;">' + esc(o.game) + ' · ' + (o.players || []).length + ' joueurs' + (dd ? ' · ' + dd[3] + '/' + dd[2] : '') + '</div>' +
+        '<div class="t-struct" style="margin:0 0 10px;">' + esc(o.game) + ' · ' + (o.players || []).length + ' ' + who(o.teams) + (dd ? ' · ' + dd[3] + '/' + dd[2] : '') + '</div>' +
         '<button class="tool-btn primary" style="width:100%;" data-act="join">Rejoindre ce tournoi</button></div>';
     }
 
@@ -5259,37 +5417,63 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
           b.classList.toggle('on', draft[d.k]); b.setAttribute('aria-checked', draft[d.k] ? 'true' : 'false');
           refreshSetup();
           break;
+        case 'kind':
+          if (draft.kind === d.v) break;
+          draft.kind = d.v;
+          var kept = [], ks = [];   // les joueurs déjà saisis restent
+          draft.names.forEach(function(x, i){ if (x.trim()) { kept.push(x); ks.push(!!draft.seed[i]); } });
+          if (kept.length > maxNames()) toast(TE.MAX + ' joueurs au maximum en individuel : les derniers sont retirés');
+          draft.names = kept.slice(0, maxNames()); draft.seed = ks.slice(0, maxNames());
+          while (draft.names.length < 4) { draft.names.push(''); draft.seed.push(false); }
+          draft.npools = 0; saveDraft(); render();
+          break;
+        case 'draw': draft.draw = d.v; draft.npools = 0; if (chosen()) padPairs(); saveDraft(); render(); break;
         case 'addp':
-          if (draft.names.length >= TE.MAX) { toast(TE.MAX + ' joueurs au maximum'); break; }
-          draft.names.push(''); draft.seed.push(false); saveDraft(); renderNames();
-          var ins = document.querySelectorAll('.t-name-input'); if (ins.length) ins[ins.length - 1].focus();
+          if (draft.names.length >= maxNames()) { toast(maxNames() + ' joueurs au maximum'); break; }
+          for (var na = chosen() ? 2 : 1; na > 0; na--) { draft.names.push(''); draft.seed.push(false); }
+          saveDraft(); renderNames();
+          var ins = document.querySelectorAll('.t-name-input'); if (ins.length) ins[ins.length - (chosen() ? 2 : 1)].focus();
           break;
         case 'rmp':
-          draft.names.splice(parseInt(d.i, 10), 1); draft.seed.splice(parseInt(d.i, 10), 1); if (!draft.names.length) { draft.names.push(''); draft.seed = [false]; }
+          var nr = chosen() ? 2 : 1;
+          draft.names.splice(parseInt(d.i, 10), nr); draft.seed.splice(parseInt(d.i, 10), nr); if (!draft.names.length) { draft.names.push(''); draft.seed = [false]; }
           saveDraft(); renderNames();
           break;
         case 'rost':
-          var idx = -1; for (var i = 0; i < draft.names.length; i++) if (!draft.names[i].trim()) { idx = i; break; }
-          if (idx < 0) { if (draft.names.length >= TE.MAX) { toast(TE.MAX + ' joueurs au maximum'); break; } draft.names.push(''); draft.seed.push(false); idx = draft.names.length - 1; }
-          draft.names[idx] = d.n; saveDraft(); renderNames();
+          var at = -1, idx = -1;
+          draft.names.forEach(function(x, i){ if (norm(x) === norm(d.n)) at = i; else if (idx < 0 && !x.trim()) idx = i; });
+          if (at >= 0) {   // déjà choisi : on le retire
+            if (chosen() || draft.names.length <= 4) { draft.names[at] = ''; if (!chosen()) draft.seed[at] = false; }
+            else { draft.names.splice(at, 1); draft.seed.splice(at, 1); }
+          } else {
+            if (idx < 0) { if (draft.names.length >= maxNames()) { toast(maxNames() + ' joueurs au maximum'); break; } draft.names.push(''); draft.seed.push(false); idx = draft.names.length - 1; }
+            draft.names[idx] = d.n;
+          }
+          saveDraft(); renderNames();
+          break;
+        case 'rostteam':
+          var tm = TeamRoster.find(d.n), ip = -1; if (!tm) break;
+          for (var j = 0; j < draft.names.length; j += 2) if (!draft.names[j].trim() && !draft.names[j + 1].trim()) { ip = j; break; }
+          if (ip < 0) { if (draft.names.length >= maxNames()) { toast(maxNames() + ' joueurs au maximum'); break; } ip = draft.names.length; draft.seed.push(false, false); }
+          draft.names[ip] = tm.members[0]; draft.names[ip + 1] = tm.members[1]; saveDraft(); renderNames();
           break;
         case 'seed':
           var si = parseInt(d.i, 10); draft.seed[si] = !draft.seed[si]; saveDraft(); renderNames();
           break;
         case 'autoseed':
           var vs = validNames();
-          if (vs.list.length < TE.MIN) { toast('Ajoutez d\'abord au moins ' + TE.MIN + ' joueurs'); break; }
-          var rk = TE.seedRank(loadHist(), vs.list), kk = TE.poolCounts(vs.list.length), pp = kk.indexOf(draft.npools) >= 0 ? draft.npools : kk[0];
+          if (vs.n < TE.MIN) { toast(vs.err); break; }
+          var tmap = vs.teams ? teamMap(vs.teams) : null, rk = TE.seedRank(loadHist(), tmap ? Object.keys(tmap) : vs.list, tmap), kk = TE.poolCounts(vs.n), pp = kk.indexOf(draft.npools) >= 0 ? draft.npools : kk[0];
           if (!rk.length) { toast('Aucun tournoi terminé dans l\'historique de ce téléphone pour ces joueurs'); break; }
-          var chosen = rk.slice(0, pp).map(function(x){ return norm(x.name); });
-          draft.seed = draft.names.map(function(x){ return chosen.indexOf(norm(x)) >= 0; });
+          var tops = rk.slice(0, pp).map(function(x){ return norm(x.name); });
+          draft.seed = draft.names.map(function(x, i){ return tops.indexOf(norm(tmap ? (i % 2 ? '' : TE.teamName([x.trim(), draft.names[i + 1].trim()])) : x)) >= 0; });
           saveDraft(); renderNames();
           toast('Têtes de série : ' + rk.slice(0, pp).map(function(x){ return x.name + ' (' + x.w + ' victoire' + (x.w > 1 ? 's' : '') + ')'; }).join(', '));
           break;
         case 'compose': compose(); break;
         case 'back-setup': go('setup'); break;
         case 'launch':
-          T = TE.create({ game: draft.game, doubleOut: draft.doubleOut, fmt: draft.fmt, consolante: draft.consolante, pools: draft.pools.pools, levels: draft.pools.levels, usedLevel: draft.pools.usedLevel });
+          T = TE.create({ game: draft.game, doubleOut: draft.doubleOut, fmt: draft.fmt, consolante: draft.consolante, pools: draft.pools.pools, levels: draft.pools.levels, usedLevel: draft.pools.usedLevel, teams: draft.pools.teams });
           T.shared = !!(draft.share !== false && canShare()); T.pending = []; T.koSynced = false;
           saveT(); ui.tab = 'pools'; go('run');
           if (T.shared) pushCfg();
@@ -5357,7 +5541,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
           var off = net.offer; if (!off) break;
           if (T && !confirm('Quitter le tournoi actuel de ce téléphone et rejoindre l\'autre ?')) break;
           T = { v: 1, id: off.id, date: off.date, game: off.game, doubleOut: !!off.doubleOut, fmt: off.fmt, consolante: !!off.consolante, pools: off.pools,
-            levels: off.levels || {}, usedLevel: !!off.usedLevel, players: off.players, tb: off.tb || {}, results: {}, ko: null, con: null, live: null,
+            levels: off.levels || {}, usedLevel: !!off.usedLevel, players: off.players, teams: off.teams || null, tb: off.tb || {}, results: {}, ko: null, con: null, live: null,
             shared: true, pending: [], koSynced: false };
           net.offer = null; saveT(); ui.tab = 'pools'; go('run'); pull();
           break;
@@ -5388,10 +5572,11 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       else if (t.id === 't-fmt-semi') draft.fmt.semi = parseInt(t.value, 10);
       else if (t.id === 't-fmt-final') draft.fmt.final = parseInt(t.value, 10);
       else if (t.id === 't-mode') draft.mode = t.value;
-      else if (t.id === 't-npools') { draft.npools = parseInt(t.value, 10); refreshSetup(); }
+      else if (t.id === 't-npools') { draft.npools = parseInt(t.value, 10); }
       else return;
-      saveDraft();
+      saveDraft(); refreshSetup();
     });
+    root.addEventListener('toggle', function(e){ if (e.target.id === 't-set') ui.setOpen = e.target.open; }, true);
 
     // ----- Démarrage : reprise du tournoi et du match en cours -----
     T = validT(loadJSON(KEY));
