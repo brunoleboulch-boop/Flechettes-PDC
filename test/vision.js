@@ -641,7 +641,7 @@
   }
   Tracker.prototype.reset = function () {
     this.prev = null; this.mask = null; this.vide = null; this.ref = null; this.busy = null; this.sum = null; this.nsum = 0;
-    this.count = 0; this.known = []; this.light = null; this.phase = 'init'; this.still = 0; this.done = false; this.odd = 0;
+    this.count = 0; this.known = []; this.light = null; this.phase = 'init'; this.still = 0; this.done = false; this.odd = 0; this.hold = null;
   };
   Tracker.prototype.emit = function (t, d) { if (this.o.onEvent) this.o.onEvent(t, d || {}); };
   Tracker.prototype.moving = function (g) {   // part de la cible qui a bougé depuis l'image précédente
@@ -664,6 +664,7 @@
     return warp(g.img, mul([g.k, 0, 0, 0, g.k, 0, 0, 0, 1], this.H), new Uint8Array(3 * NP), g.ox, g.oy);
   };
   Tracker.prototype.tick = function (now, small, full) {
+    if (this.hold) return 'lecture';   // le modèle donne son avis sur la dernière fléchette
     var m = this.moving(small());
     if (m > 0.0012) { this.still = now; this.sum = null; this.nsum = 0; this.done = false; return 'bouge'; }
     if (now - this.still < 280) return 'attente';
@@ -712,6 +713,7 @@
     var d = findDart(v, D, this.cam, this.busy, this.light);
     if (!d || d.score < 18) { if (s.big < 400) this.ref = v; return; }   // petite tache : reflet ou ombre, on l'intègre
     if (d.elbow) this.light = d.elbow;
+    var before = this.ref;
     this.ref = v;
     var found = [d];
     // Deux fléchettes lancées coup sur coup : on efface la première de la carte et on cherche la seconde.
@@ -722,8 +724,26 @@
       if (d2 && d2.score > 50 && d2.score > 0.45 * d.score && d2.len > 45 && Math.abs(d2.cs) > 0.85 && Math.abs(d2.ax * d.ay - d2.ay * d.ax) < 0.3) found.push(d2);
     }
     this.busy = null;
-    found.forEach(function (q) { this.add(q, found.length === 1); }, this);
+    var me = this, job = {}, end = function (L) {
+      if (me.hold !== job) return;   // suivi relancé entre-temps
+      me.hold = null;
+      if (L) merge(d, L);
+      found.forEach(function (q) { me.add(q, found.length === 1); });
+    };
+    this.hold = job;
+    if (found.length > 1 || !this.o.ask || !this.o.ask(v, before, end)) end(null);   // sans modèle : lecture habituelle, aussitôt
   };
+  // Avis du modèle (voir modele.js) : L = endroits probables de la pointe { x, y, p }, du plus sûr au moins sûr.
+  function merge(d, L) {
+    var b = L[0]; if (!b) return;
+    var gap = Math.sqrt(Math.pow(b.x - d.x, 2) + Math.pow(b.y - d.y, 2)), same = scoreAt(b.x, b.y).l === scoreAt(d.x, d.y).l;
+    d.both = { regle: [+d.x.toFixed(1), +d.y.toFixed(1)], modele: [+b.x.toFixed(1), +b.y.toFixed(1), +b.p.toFixed(2)] };   // gardé avec les essais, pour comparer les deux lectures
+    if (b.p >= MODEL_SURE) {
+      if (!same) d.alt = [d.x, d.y];
+      d.x = b.x; d.y = b.y; d.raw = null;
+    } else if (!same && gap > 3) d.alt = [b.x, b.y];
+  }
+  var MODEL_SURE = 0.6;
   Tracker.prototype.add = function (q, clear) {
     var sc = scoreAt(q.x, q.y);
     this.count++; this.known.push(q);

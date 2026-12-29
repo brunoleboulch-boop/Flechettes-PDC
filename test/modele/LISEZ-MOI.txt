@@ -1,0 +1,18 @@
+MODÈLE DE LECTURE DES FLÉCHETTES (copie de test)
+
+pointes-1.onnx : modèle entraîné le 29/12/2026 pour l'application du club. Il reçoit la cible redressée après et avant un lancer
+et rend la position de la pointe de la nouvelle fléchette. Tout est calculé sur l'appareil, aucune image n'est envoyée.
+
+Données d'entraînement : photos de DeepDarts, recadrées et redressées, avec des fléchettes et des ombres simulées ajoutées dessus.
+  DeepDarts Dataset, W. McNally, 2021, licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+  https://dx.doi.org/10.21227/05e7-xs69
+  Article : W. McNally, K. Narasimhan, S. Guttikonda, A. Yampolsky, J. McPhee, A. Wong, « DeepDarts: Modeling Keypoints as Objects
+  for Automatic Scorekeeping in Darts using a Single Camera », CVPR Workshops, 2021.
+Point de départ : MobileNetV3-Small de torchvision (licence BSD 3-Clause).
+Aucune photo du club n'a servi à l'entraînement.
+
+ort.wasm.min.js, ort-wasm-simd-threaded.mjs et .wasm : ONNX Runtime Web 1.31.1, Microsoft, licence MIT
+  (https://github.com/microsoft/onnxruntime/blob/main/LICENSE).
+
+Pour remplacer le modèle : donner un nouveau nom de fichier (pointes-2.onnx) et le changer dans ../modele.js.
+Pour revenir à la lecture habituelle : décocher « Lecture assistée par le modèle entraîné » sur l'écran de calibrage.

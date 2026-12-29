@@ -3,7 +3,10 @@
    Stratégie : on sert immédiatement ce qui est en cache (démarrage instantané, même sans réseau),
    et on met à jour le cache en arrière-plan. Une nouvelle version s'affiche donc au lancement suivant.
    Pour forcer un nettoyage complet après une grosse modification, augmentez CACHE_VERSION. */
-const CACHE_VERSION = 'pdc-test-V20.6T37-20261229';
+const CACHE_VERSION = 'pdc-test-V20.6T38-20261230';
+
+// Modèle entraîné (7 Mo) : gardé d'une version à l'autre. Un nouveau modèle porte un nouveau nom de fichier.
+const CACHE_MODELE = 'pdc-modele-test-1';
 
 const PRECACHE = [
   './',
@@ -12,6 +15,8 @@ const PRECACHE = [
   './config.js',
   './graphiques.js',
   './vision.js',
+  './modele.js',
+  './modele-calcul.js',
   './camera.js',
   './enligne.js',
   './deux.js',
@@ -58,6 +63,16 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.includes('/test/modele/')) {
+    event.respondWith(caches.open(CACHE_MODELE).then(async (cache) => {
+      const cached = await cache.match(req, { ignoreSearch: true });
+      if (cached) return cached;
+      const res = await fetch(req);
+      if (res.ok) cache.put(req, res.clone());
+      return res;
+    }));
+    return;
+  }
 
   event.respondWith(
     caches.open(CACHE_VERSION).then(async (cache) => {
