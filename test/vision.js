@@ -823,7 +823,7 @@
     this.at = now;
     // Éclairage éteint : les fléchettes ne se voient plus et la cible passerait pour vide. On attend la lumière, sauf si le joueur touche « Relancer ».
     var lum = glow(v);
-    if (!this.want && lum < (this.vide ? 0.4 * this.lum : 40)) { if (!this.dark) this.note('noir', Math.round(lum)); this.dark = true; this.odd = 0; this.emit('noir'); return; }
+    if (!this.want && lum < (this.vide ? 0.4 * this.lum : 40)) { if (!this.dark) this.note('noir', Math.round(lum)); this.dark = true; this.odd = 0; if (this.last) this.shot = this.last; this.emit('noir'); return; }   // l'image sombre n'est pas gardée pour les essais
     if (this.dark) { this.dark = false; this.emit('clair'); }
     if (this.want || !this.vide) this.lum = lum;
     if (!this.vide) {
