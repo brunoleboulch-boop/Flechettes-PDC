@@ -194,10 +194,10 @@
     },
     "salon": {
       "$cle": {
-        ".read": "$cle === 'REMPLACER-PAR-LE-CODE-DU-CLUB'",
+        ".read": "($cle === 'pornic-r47p-85d5-v3kh' || $cle.matches(/^prive-[a-z0-9]{20}$/))",
         "membres": {
           "$id": {
-            ".write": "$cle === 'REMPLACER-PAR-LE-CODE-DU-CLUB'",
+            ".write": "($cle === 'pornic-r47p-85d5-v3kh' || $cle.matches(/^prive-[a-z0-9]{20}$/))",
             ".validate": "$id.matches(/^[A-Z0-9]{16}$/) && newData.hasChildren(['n', 't', 'w', 'e'])",
             "n": {
               ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 14"
@@ -218,7 +218,7 @@
         },
         "messages": {
           "$m": {
-            ".write": "$cle === 'REMPLACER-PAR-LE-CODE-DU-CLUB' && ((!data.exists() && newData.exists()) || (data.exists() && !newData.exists() && data.child('t').val() < now - 604800000))",
+            ".write": "($cle === 'pornic-r47p-85d5-v3kh' || $cle.matches(/^prive-[a-z0-9]{20}$/)) && ((!data.exists() && newData.exists()) || (data.exists() && !newData.exists() && data.child('t').val() < now - 604800000))",
             ".validate": "$m.length <= 30 && newData.hasChildren(['i', 'n', 'x', 't'])",
             "i": {
               ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16"
@@ -239,7 +239,7 @@
         },
         "defis": {
           "$id": {
-            ".write": "$cle === 'REMPLACER-PAR-LE-CODE-DU-CLUB'",
+            ".write": "($cle === 'pornic-r47p-85d5-v3kh' || $cle.matches(/^prive-[a-z0-9]{20}$/))",
             ".validate": "$id.matches(/^[A-Z0-9]{16}$/) && newData.hasChildren(['d', 'n', 'c', 'k', 'g', 't'])",
             "d": {
               ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16"

@@ -1,19 +1,24 @@
-/* SALON DU CLUB (copie de test) — qui est en ligne, qui veut jouer, défis et petit tchat.
+/* SALONS (copie de test) — qui est en ligne, qui veut jouer, défis et petit tchat.
+   - Salon commun : ouvert à tous ceux qui ont l'application, sans code. On donne son nom et on entre.
+   - Salons privés : l'application fabrique une clé impossible à deviner ; on y entre par le lien d'invitation, sans rien taper.
    Utilise la base Firebase du club, mais uniquement la branche « salon » : ni les records, ni les joueurs, ni les tournois n'y sont lus ou modifiés.
-   L'accès demande le code du club. Il n'est écrit que dans les règles Firebase et sur les téléphones, jamais dans ce dépôt, qui est public.
    Voir GUIDE-SALON.txt. */
 (function () {
   'use strict';
-  var K_CLUB = 'pdc_salon_club', K_ID = 'pdc_salon_id', K_SEEN = 'pdc_salon_vu', BEAT = 30000, ALIVE = 75000, INVITE = 10 * 60000, WANT = 30 * 60000, WEEK = 7 * 24 * 3600000;
+  var COMMON = 'pornic-r47p-85d5-v3kh', PRIVATE = /^prive-[a-z0-9]{20}$/;   // clé du salon commun : publique, comme le salon
+  var K_CLUB = 'pdc_salon_club', K_IN = 'pdc_salon_entre', K_ROOMS = 'pdc_salon_prives', K_HIDE = 'pdc_salon_masques', K_ID = 'pdc_salon_id', K_SEEN = 'pdc_salon_vu', BEAT = 30000, ALIVE = 75000, INVITE = 10 * 60000, WANT = 30 * 60000, WEEK = 7 * 24 * 3600000;
   var DB = String((window.PDC_ENLIGNE || {}).salonURL || '').replace(/\/+$/, '');
-  var club = '', id = '', src = null, data = {}, off = 0, state = 'off', beatT = null, retryT = null, want = 0, sent = null, asked = '', wanted = {}, first = true, ov = null, pop = null, draft = '';
+  var club = '', id = '', src = null, data = {}, off = 0, state = 'off', beatT = null, retryT = null, want = 0, sent = null, asked = '', wanted = {}, first = true, ov = null, pop = null, draft = '', inside = false, making = false;
 
   function ls(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lset(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} }
   function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML.replace(/"/g, '&quot;'); }
   function toast(t) { try { window.PDCToast(t); } catch (e) {} }
   function rnd(n) { var a = new Uint8Array(n), o = '', c = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; crypto.getRandomValues(a); for (var i = 0; i < n; i++) o += c[a[i] % c.length]; return o; }
-  function clean(s) { s = String(s || '').trim().toLowerCase(); return /^[a-z0-9-]{12,40}$/.test(s) ? s : ''; }
+  function list(k) { try { var a = JSON.parse(ls(k)); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function rooms() { return list(K_ROOMS).filter(function (q) { return q && PRIVATE.test(q.k); }).map(function (q) { return { k: q.k, n: txt(q.n, 24) || 'Salon privé' }; }).slice(0, 12); }
+  function room() { return rooms().filter(function (q) { return q.k === club; })[0] || null; }   // null : salon commun
+  function hidden() { return list(K_HIDE); }
   function txt(s, n) { return typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : ''; }
   function now() { return Date.now() + off; }
   function url(p) { return DB + '/salon/' + club + (p ? '/' + p : '') + '.json'; }
@@ -27,7 +32,7 @@
 
   // ---------- Liaison ----------
   function start() {
-    if (!club || !DB || !me() || document.hidden || src || state === 'open') return;
+    if (!inside || !club || !DB || !me() || document.hidden || src || state === 'open') return;
     clearTimeout(retryT); state = 'open'; draw();
     beat().then(function () {
       if (state !== 'open') return;
@@ -51,12 +56,12 @@
     if (want && (busy || Date.now() - want > WANT)) want = 0;
     return call('PUT', 'membres/' + id, { n: me(), t: { '.sv': 'timestamp' }, w: !!want, e: busy ? 'partie' : 'libre' }).then(function (r) { if (r && r.t) off = r.t - Date.now(); });
   }
-  function bye() { if (club && id && (state === 'on' || state === 'open')) call('DELETE', 'membres/' + id, undefined, true).catch(function () {}); }
+  function bye() { if (inside && club && id && (state === 'on' || state === 'open')) call('DELETE', 'membres/' + id, undefined, true).catch(function () {}); }
   function apply(e, patch) {
     var m; try { m = JSON.parse(e.data); } catch (er) { return; }
     var path = String(m.path || '/').split('/').filter(Boolean);
     if (patch) Object.keys(m.data || {}).forEach(function (k) { put(path.concat(k.split('/')), m.data[k]); }); else put(path, m.data);
-    if (first) { first = false; tidy(); people().forEach(function (p) { wanted[p.id] = p.w; }); }
+    if (first) { first = false; wanted = {}; tidy(); people().forEach(function (p) { wanted[p.id] = p.w; }); }
     check(); draw(); note();
   }
   function put(path, v) {
@@ -66,13 +71,13 @@
     if (v == null) delete o[path[i]]; else o[path[i]] = v;
   }
   function people() {
-    var m = data.membres || {};
-    return Object.keys(m).filter(function (k) { return m[k] && now() - m[k].t < ALIVE; }).map(function (k) { return { id: k, n: txt(m[k].n, 14) || '?', w: m[k].w === true, busy: m[k].e === 'partie', me: k === id }; })
+    var m = data.membres || {}, no = hidden();
+    return Object.keys(m).filter(function (k) { return no.indexOf(k) < 0 && m[k] && now() - m[k].t < ALIVE; }).map(function (k) { return { id: k, n: txt(m[k].n, 14) || '?', w: m[k].w === true, busy: m[k].e === 'partie', me: k === id }; })
       .sort(function (a, b) { return (b.w - a.w) || (a.busy - b.busy) || a.n.localeCompare(b.n); });
   }
   function msgs() {
-    var m = data.messages || {};
-    return Object.keys(m).map(function (k) { return { k: k, n: txt(m[k] && m[k].n, 14), x: txt(m[k] && m[k].x, 200), t: +(m[k] && m[k].t) || 0, i: m[k] && m[k].i }; }).filter(function (q) { return q.x && now() - q.t < WEEK; }).sort(function (a, b) { return a.t - b.t; }).slice(-60);
+    var m = data.messages || {}, no = hidden();
+    return Object.keys(m).map(function (k) { return { k: k, n: txt(m[k] && m[k].n, 14), x: txt(m[k] && m[k].x, 200), t: +(m[k] && m[k].t) || 0, i: m[k] && m[k].i }; }).filter(function (q) { return q.x && no.indexOf(q.i) < 0 && now() - q.t < WEEK; }).sort(function (a, b) { return a.t - b.t; }).slice(-60);
   }
   function tidy() {   // les messages de plus de sept jours et les défis oubliés sont effacés par le premier téléphone qui passe
     var m = data.messages || {}, d = data.defis || {}, p = data.membres || {};
@@ -89,7 +94,7 @@
       if (st !== 'wait') { if (q && q.k === sent.k) call('DELETE', 'defis/' + sent.to).catch(function () {}); sent = null; }
       else if (q && q.k === sent.k && q.r === true) { var n = sent.n; call('DELETE', 'defis/' + sent.to).catch(function () {}); sent = null; window.PDCOnline.leave(); open(); toast(n + ' ne peut pas jouer maintenant'); }
     }
-    if (d && d.r !== true && now() - d.t < INVITE && /^[A-Z0-9]{6}$/.test(d.c) && /^[A-Z0-9]{16}$/.test(d.k) && idle) { if (asked !== d.k) ask(d); }
+    if (d && hidden().indexOf(d.d) < 0 && d.r !== true && now() - d.t < INVITE && /^[A-Z0-9]{6}$/.test(d.c) && /^[A-Z0-9]{16}$/.test(d.k) && idle) { if (asked !== d.k) ask(d); }
     else closePop();
     people().forEach(function (p) { if (p.w && !wanted[p.id] && !p.me && idle && state === 'on') toast(p.n + ' veut jouer'); wanted[p.id] = p.w; });
   }
@@ -118,46 +123,51 @@
   // ---------- Écran ----------
   function open() {
     if (!ov) {
-      ov = document.createElement('div'); ov.className = 'ol-ov'; ov.id = 'sl-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Salon du club');
+      ov = document.createElement('div'); ov.className = 'ol-ov'; ov.id = 'sl-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Salon');
       document.body.appendChild(ov); ov.addEventListener('click', onClick);
       ov.addEventListener('input', function (e) { if (e.target.id === 'sl-msg') draft = e.target.value; });
-      ov.addEventListener('keydown', function (e) { if (e.key === 'Enter') { if (e.target.id === 'sl-msg') say(); else if (e.target.id === 'sl-code' || e.target.id === 'sl-name') enter(); } });
+      ov.addEventListener('keydown', function (e) { if (e.key === 'Enter') { if (e.target.id === 'sl-msg') say(); else if (e.target.id === 'sl-name') enter(); else if (e.target.id === 'sl-new') create(); } });
     }
     ov.classList.add('show'); start(); draw(true); note();
   }
+  var NOT_YET = 'Les salons privés ne sont pas encore activés : il reste à publier les règles dans Firebase. Le salon commun, lui, marche déjà.';
   function shown() { return !!ov && ov.classList.contains('show'); }
   function hide() { if (ov) ov.classList.remove('show'); }
   function hour(t) { var d = new Date(t), h = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); return new Date().toDateString() === d.toDateString() ? h : ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + ' ' + h; }
   function draw(full) {
     if (!shown()) return;
-    var inRoom = !!(club && me());
-    if (full || !ov.firstChild || ov.dataset.room !== String(inRoom)) {
-      ov.dataset.room = String(inRoom);
-      var h = '<div class="ol-in"><button type="button" class="tool-btn ol-close" data-a="close">✕ Fermer</button><div class="pg-eyebrow">Essai</div><h2 class="pg-title">Salon du club</h2>';
-      if (!inRoom) h += '<div class="pg-hint">Voyez qui est en ligne et lancez une partie à distance.</div>' +
-        '<div class="pg-label">Votre nom</div><input class="text-field" id="sl-name" maxlength="14" autocomplete="off" placeholder="Prénom ou pseudo" aria-label="Votre nom" value="' + esc(me()) + '">' +
-        '<div class="pg-label">Code du club</div><input class="text-field" id="sl-code" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Code du club" value="' + esc(club) + '"><div class="pg-hint" style="margin-top:8px">C\'est la clé du salon : le même code pour tous les membres, demandé une seule fois. Vous ne l\'avez pas ? Demandez-le à un membre déjà dans le salon : son bouton « Inviter un membre » vous envoie un lien qui le remplit tout seul. Ce n\'est pas le code d\'une partie.</div><button type="button" class="pg-go" data-a="enter">Entrer</button>';
-      else h += '<div class="ol-stat" id="sl-stat" role="status" hidden></div><button type="button" class="pg-go" style="margin-top:0" data-a="want" id="sl-want"></button><div class="pg-label">En ligne</div><div class="pg-hint">Touchez « Défier » : l\'autre reçoit la demande et, s\'il accepte, la partie démarre toute seule.</div><div id="sl-people"></div>' +
+    var inRoom = !!(inside && me()), pr = room(), mark = inRoom + club;
+    if (full || !ov.firstChild || ov.dataset.room !== mark) {
+      ov.dataset.room = mark;
+      var h = '<div class="ol-in"><button type="button" class="tool-btn ol-close" data-a="close">✕ Fermer</button><div class="pg-eyebrow">' + (pr ? 'Salon privé' : 'Ouvert à tous') + '</div><h2 class="pg-title">' + (pr ? esc(pr.n) : 'Salon commun') + '</h2>';
+      if (!inRoom) h += '<div class="pg-hint">' + (pr ? 'Vous êtes invité dans ce salon.' : 'Voyez qui est en ligne et lancez une partie à distance.') + ' Aucun code à taper : indiquez votre nom et entrez.</div>' +
+        '<div class="pg-label">Votre nom</div><input class="text-field" id="sl-name" maxlength="14" autocomplete="off" placeholder="Prénom ou pseudo" aria-label="Votre nom" value="' + esc(me()) + '"><button type="button" class="pg-go" data-a="enter">Entrer</button>' +
+        (pr ? '' : '<div class="pg-hint" style="margin-top:12px">Votre nom et vos messages sont visibles par toute personne qui a l\'application.</div>');
+      else h += '<div class="sl-tabs">' + [{ k: COMMON, n: 'Salon commun' }].concat(rooms()).map(function (q) { return '<button type="button" class="pick-chip' + (q.k === club ? ' on' : '') + '" data-r="' + q.k + '" aria-pressed="' + (q.k === club) + '">' + (q.k === COMMON ? '' : '🔒 ') + esc(q.n) + '</button>'; }).join('') + '<button type="button" class="pick-chip" data-a="new">+ Créer un salon privé</button></div>' +
+        (making === 'refus' ? '<div class="ol-stat err" role="alert">' + NOT_YET + '</div>' : making ? '<div class="ol-stat"><div class="pg-label" style="margin-top:0">Nom du salon privé</div><div class="ol-join"><input class="text-field sl-in" id="sl-new" maxlength="24" autocomplete="off" aria-label="Nom du salon privé" value="' + esc('Salon de ' + me()) + '"><button type="button" class="tool-btn primary" data-a="create">Créer</button></div><div class="pg-hint" style="margin:8px 0 0">Seules les personnes à qui vous envoyez le lien pourront entrer.</div></div>' : '') +
+        '<div class="ol-stat" id="sl-stat" role="status" hidden></div>' +
+        (pr ? '<div class="ol-two" style="margin:0 0 10px"><button type="button" class="tool-btn primary" data-a="invite">Inviter par un lien</button><button type="button" class="tool-btn" data-a="copylink">Copier le lien</button></div>' : '') +
+        '<button type="button" class="pg-go" style="margin-top:0" data-a="want" id="sl-want"></button><div class="pg-label">En ligne</div><div class="pg-hint">Touchez « Défier » : l\'autre reçoit la demande et, s\'il accepte, la partie démarre toute seule.</div><div id="sl-people"></div>' +
         '<div class="pg-label">Tchat</div><div class="sl-msgs" id="sl-msgs" aria-live="polite"></div><div class="ol-join"><input class="text-field sl-in" id="sl-msg" maxlength="200" autocomplete="off" placeholder="Votre message" aria-label="Votre message"><button type="button" class="tool-btn primary" data-a="say">Envoyer</button></div>' +
-        '<div class="pg-hint" style="margin-top:8px">Les messages sont lus par tous ceux qui ont le code du club et s\'effacent après sept jours. On ne voit que les membres qui ont l\'application ouverte.</div>' +
-        '<div class="pg-label">Faire venir un membre</div><div class="pg-hint">Envoyez-lui le lien, ou donnez-lui le code du club. Seulement aux membres du club.</div><button type="button" class="ol-code sl-club" data-a="copyclub" aria-label="Copier le code du club">' + esc(club) + '<small>Code du club · toucher pour copier</small></button>' +
-        '<div class="ol-two"><button type="button" class="tool-btn primary" data-a="invite">Inviter un membre</button><button type="button" class="tool-btn" data-a="quit">Quitter le salon</button></div>';
+        '<div class="pg-hint" style="margin-top:8px">' + (pr ? 'Les messages sont lus par ceux qui ont le lien du salon' : 'Salon ouvert à toute personne qui a l\'application : n\'y écrivez rien de personnel. Les messages sont publics') + ' et s\'effacent après sept jours. On ne voit que les joueurs qui ont l\'application ouverte, dans ce salon.</div>' +
+        '<div class="ol-two">' + (pr ? '<button type="button" class="tool-btn" data-a="forget">Retirer ce salon</button>' : '<button type="button" class="tool-btn" data-a="invite">Inviter un joueur</button>') + '<button type="button" class="tool-btn" data-a="quit">Me déconnecter</button></div>' +
+        (hidden().length ? '<button type="button" class="tool-btn pg-add" style="margin-top:8px" data-a="unhide">Réafficher les joueurs masqués (' + hidden().length + ')</button>' : '');
       ov.innerHTML = h + '</div>'; var i = document.getElementById('sl-msg'); if (i) i.value = draft;
     }
     if (!inRoom) return;
-    var s = document.getElementById('sl-stat'), t = { open: 'Connexion au salon…', reseau: 'Pas de liaison avec le salon. Nouvel essai…', refus: 'Accès refusé. Vérifiez le code du club (« Quitter le salon » pour le retaper), ou le salon n\'a pas encore été ouvert dans Firebase.' }[state] || '';
+    var s = document.getElementById('sl-stat'), t = { open: 'Connexion au salon…', reseau: 'Pas de liaison avec le salon. Nouvel essai…', refus: pr ? NOT_YET : 'Le salon commun est fermé pour le moment.' }[state] || '';
     if (!DB) t = 'Le salon n\'est pas configuré.';
     s.hidden = !t; s.textContent = t; s.className = 'ol-stat' + (state === 'refus' || state === 'reseau' ? ' err' : '');
     var w = document.getElementById('sl-want'); w.textContent = want ? '✓ Vous cherchez un adversaire' : 'Je veux jouer'; w.disabled = state !== 'on'; w.setAttribute('aria-pressed', want ? 'true' : 'false');
     var P = people(); if (!P.some(function (p) { return !p.me; }) && state === 'on') P.push({ none: true });
     document.getElementById('sl-people').innerHTML = P.map(function (p) {
       if (p.none) return '<div class="pg-hint">Personne d\'autre pour l\'instant.</div>';
-      return '<div class="sl-p' + (p.w ? ' want' : '') + '"><div><b>' + esc(p.n) + (p.me ? ' (vous)' : '') + '</b><span>' + (p.busy ? 'En partie' : (p.w ? 'Veut jouer' : 'En ligne')) + '</span></div>' + (p.me || p.busy ? '' : '<button type="button" class="tool-btn' + (p.w ? ' primary' : '') + '" data-c="' + esc(p.id) + '">Défier</button>') + '</div>';
+      return '<div class="sl-p' + (p.w ? ' want' : '') + '"><div><b>' + esc(p.n) + (p.me ? ' (vous)' : '') + '</b><span>' + (p.busy ? 'En partie' : (p.w ? 'Veut jouer' : 'En ligne')) + '</span></div>' + (p.me || p.busy ? '' : '<button type="button" class="tool-btn' + (p.w ? ' primary' : '') + '" data-c="' + esc(p.id) + '">Défier</button>') + (p.me ? '' : '<button type="button" class="sl-hide" data-h="' + esc(p.id) + '" aria-label="Masquer ' + esc(p.n) + '">✕</button>') + '</div>';
     }).join('');
     var box = document.getElementById('sl-msgs'), M = msgs(), end = box.scrollTop + box.clientHeight > box.scrollHeight - 30, last = M.length ? M[M.length - 1].k : '';
     box.innerHTML = M.length ? M.map(function (q) { return '<div class="sl-m' + (q.i === id ? ' me' : '') + '"><small>' + esc(q.n) + ' · ' + hour(q.t) + '</small>' + linkCodes(q) + '</div>'; }).join('') : '<div class="pg-hint" style="margin:0">Aucun message.</div>';
     if (end || full) box.scrollTop = box.scrollHeight;
-    if (last) lset(K_SEEN, String(M[M.length - 1].t));
+    if (last) lset(K_SEEN + club, String(M[M.length - 1].t));
   }
   // Un code ou un lien de partie écrit dans le tchat devient un bouton.
   function linkCodes(q) {
@@ -167,15 +177,26 @@
   function post(x) { return call('POST', 'messages', { i: id, n: me(), x: x, t: { '.sv': 'timestamp' } }); }
   function note() {
     var e = document.getElementById('home-salon-note'); if (!e) return;
-    var o = people().filter(function (p) { return !p.me; }), w = o.filter(function (p) { return p.w; }), seen = +ls(K_SEEN) || 0, u = msgs().filter(function (q) { return q.t > seen && q.i !== id; }).length;
+    var o = people().filter(function (p) { return !p.me; }), w = o.filter(function (p) { return p.w; }), seen = +ls(K_SEEN + club) || 0, u = msgs().filter(function (q) { return q.t > seen && q.i !== id; }).length;
     e.textContent = state !== 'on' ? '' : [w.length ? w.map(function (p) { return p.n; }).slice(0, 2).join(', ') + (w.length > 1 ? ' veulent jouer' : ' veut jouer') : (o.length ? o.length + ' en ligne' : ''), u ? u + (u > 1 ? ' nouveaux messages' : ' nouveau message') : ''].filter(Boolean).join(' · ');
   }
+  function go(k) { if (inside) bye(); stop(); want = 0; club = k; draft = ''; making = false; lset(K_CLUB, k); start(); draw(true); }
   function enter() {
-    var c = clean(document.getElementById('sl-code').value), n = txt(document.getElementById('sl-name').value, 14);
+    var n = txt(document.getElementById('sl-name').value, 14);
     if (!n) { toast('Indiquez votre nom'); return; }
-    if (!c) { toast('Ce code du club n\'est pas valable'); return; }
-    window.PDCOnline.setName(n); club = c; lset(K_CLUB, c); stop(); start(); draw(true);
+    window.PDCOnline.setName(n); inside = true; lset(K_IN, '1'); stop(); start(); draw(true);
   }
+  function keep(k, n) { var a = rooms().filter(function (q) { return q.k !== k; }); a.unshift({ k: k, n: txt(n, 24) || 'Salon privé' }); lset(K_ROOMS, JSON.stringify(a.slice(0, 12))); }
+  function create() {
+    var n = txt(document.getElementById('sl-new').value, 24) || 'Salon de ' + me(), k = 'prive-' + rnd(20).toLowerCase();
+    if (rooms().length >= 12) { toast('Retirez d\'abord un de vos salons privés'); return; }
+    fetch(DB + '/salon/' + k + '/membres.json').then(function (r) {   // vérifie que les règles autorisent les salons privés
+      if (r.status === 401 || r.status === 403) { making = 'refus'; draw(true); return; }
+      if (!r.ok) throw new Error('http');
+      keep(k, n); go(k); toast('Salon créé. Envoyez le lien pour inviter.');
+    }).catch(function () { toast('Pas de liaison avec le salon'); });
+  }
+  function link() { var q = room(); return location.href.split(/[?#]/)[0] + '#salon=' + (q ? q.k + '&nom=' + encodeURIComponent(q.n) : 'commun'); }
   function say() {
     var x = txt(draft, 200); if (!x) return;
     if (state !== 'on') { toast('Pas de liaison avec le salon'); return; }
@@ -186,21 +207,30 @@
     var b = e.target.closest('button'); if (!b) return; var a = b.dataset.a;
     if (b.dataset.c) { var p = people().filter(function (q) { return q.id === b.dataset.c; })[0]; if (p) challenge(p); }
     else if (b.dataset.j) { if (window.PDCOnline.status()) toast('Vous avez déjà une partie en ligne ouverte'); else { hide(); window.PDCOnline.openWith(b.dataset.j); } }
-    else if (a === 'copyclub') { if (navigator.clipboard) navigator.clipboard.writeText(club).then(function () { toast('Code du club copié'); }, function () { toast('Copie impossible sur ce téléphone'); }); }
+    else if (b.dataset.r) { if (b.dataset.r !== club) go(b.dataset.r); }
+    else if (b.dataset.h) { if (confirm('Masquer ce joueur ? Vous ne verrez plus ses messages ni ses défis.')) { lset(K_HIDE, JSON.stringify([b.dataset.h].concat(hidden()).slice(0, 100))); check(); draw(true); note(); } }
+    else if (a === 'unhide') { lset(K_HIDE, ''); draw(true); note(); }
+    else if (a === 'new') { making = making !== true; draw(true); var i = document.getElementById('sl-new'); if (i) { i.focus(); i.select(); } }
+    else if (a === 'create') create();
+    else if (a === 'forget') { if (confirm('Retirer ce salon de votre liste ? Il faudra le lien pour y revenir.')) { var old = club; go(COMMON); lset(K_ROOMS, JSON.stringify(rooms().filter(function (q) { return q.k !== old; }))); draw(true); } }
+    else if (a === 'copylink') { if (navigator.clipboard) navigator.clipboard.writeText(link()).then(function () { toast('Lien copié'); }, function () { toast('Copie impossible sur ce téléphone'); }); }
     else if (a === 'close') hide();
     else if (a === 'enter') enter();
     else if (a === 'say') say();
     else if (a === 'want') { want = want ? 0 : Date.now(); draw(); beat().catch(function () { toast('Pas de liaison avec le salon'); }); }
-    else if (a === 'quit') { if (!confirm('Quitter le salon ? Il faudra redonner le code du club pour revenir.')) return; bye(); want = 0; stop(); club = ''; lset(K_CLUB, ''); draw(true); }
+    else if (a === 'quit') { bye(); want = 0; stop(); inside = false; lset(K_IN, ''); draw(true); }
     else if (a === 'invite') {
-      var u = location.href.split(/[?#]/)[0] + '#club=' + club, t = '🎯 Rejoignez le salon du club de fléchettes pour jouer en ligne.';
-      if (navigator.share) navigator.share({ title: 'Salon du club', text: t, url: u }).catch(function () {}); else window.open('https://wa.me/?text=' + encodeURIComponent(t + '\n' + u), '_blank', 'noopener');
+      var q = room(), u = link(), t = '🎯 ' + me() + ' vous invite ' + (q ? 'dans son salon de fléchettes « ' + q.n + ' »' : 'dans le salon de fléchettes') + ' pour jouer en ligne. Touchez le lien pour entrer.';
+      if (navigator.share) navigator.share({ title: 'Salon de fléchettes', text: t, url: u }).catch(function () {}); else window.open('https://wa.me/?text=' + encodeURIComponent(t + '\n' + u), '_blank', 'noopener');
     }
   }
   function fromLink() {
-    var m = /[#&]club=([A-Za-z0-9-]{12,40})/.exec(location.hash); if (!m) return;
+    var m = /[#&]salon=(commun|prive-[a-z0-9]{20})(?:&nom=([^&]*))?/.exec(location.hash) || (/[#&]club=/.test(location.hash) ? [0, 'commun'] : null); if (!m) return;   // « club= » : anciens liens
     try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {}
-    bye(); stop(); club = clean(m[1]); lset(K_CLUB, club); open();
+    var k = m[1] === 'commun' ? COMMON : m[1], n = '';
+    if (k !== COMMON) { try { n = decodeURIComponent(m[2] || ''); } catch (e) {} if (!rooms().some(function (q) { return q.k === k; })) keep(k, n); }
+    if (me()) { inside = true; lset(K_IN, '1'); }   // nom déjà connu : on entre directement
+    go(k); open();
   }
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { if (window.PDCOnline.status()) return; bye(); stop(); } else start();
@@ -211,7 +241,9 @@
   function init() {
     var t = document.getElementById('home-salon'); if (t) t.addEventListener('click', open);
     id = ls(K_ID); if (!/^[A-Z0-9]{16}$/.test(id)) { id = rnd(16); lset(K_ID, id); }
-    club = clean(ls(K_CLUB)); fromLink(); start();
+    club = ls(K_CLUB); inside = ls(K_IN) === '1' || club === COMMON && !!me(); if (inside) lset(K_IN, '1');   // déjà entré avec l'ancien code
+    if (!room()) club = COMMON;
+    fromLink(); start();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
