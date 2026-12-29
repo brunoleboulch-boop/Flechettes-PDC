@@ -21,5 +21,7 @@ window.PDC_PHOTO = {
 window.PDC_ENLIGNE = {
   iceServers: [],
   // Salons (salon.js) : base du club, branche « salon » uniquement. Les scores de la copie de test restent locaux. Voir GUIDE-SALON.txt.
+  // Notifications application fermée : adresse du script (notifications/INSTALLATION.txt). Vide = seulement juste après avoir quitté l'application.
+  pushURL: '',
   salonURL: 'https://pornic-darts-competition-default-rtdb.europe-west1.firebasedatabase.app'
 };
