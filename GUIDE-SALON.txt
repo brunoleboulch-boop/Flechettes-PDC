@@ -1,0 +1,20 @@
+SALONS
+======================
+
+Salon commun : ouvert à toute personne qui a l'application. On indique son nom et on entre, sans code.
+Salons privés : « Créer un salon privé » fabrique le salon ; on invite avec un lien, qui fait entrer sans rien taper.
+
+Tout se trouve dans la base Firebase du club, dans une branche à part nommée « salon ». Les records, les joueurs, les tournois et le suivi
+ne sont ni lus ni modifiés par les salons.
+
+Activer les salons privés (une seule fois)
+  1. Console Firebase > Realtime Database > Règles.
+  2. Remplacer tout le texte par le contenu de firebase-rules.json (rien à modifier dedans), puis « Publier ».
+  Sans cela, le salon commun marche, mais la création d'un salon privé affiche qu'ils ne sont pas encore activés.
+
+À savoir
+  - firebase-rules.json contient toutes les règles : scores, joueurs, tournois, suivi et salons.
+  - Le salon commun est public : la clé écrite dans salon.js n'est pas un secret. Les messages font 200 caractères au plus, ne peuvent pas être
+    modifiés et s'effacent après sept jours. Chacun peut masquer un joueur sur son téléphone (croix à côté du nom).
+  - Un salon privé n'est protégé que par son lien : toute personne qui le reçoit peut entrer et le transmettre.
+  - Supprimer un message : console Firebase, onglet « Données » > salon > (salon concerné) > messages.

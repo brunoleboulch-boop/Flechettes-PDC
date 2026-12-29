@@ -191,6 +191,116 @@
           ".validate": false
         }
       }
+    },
+    "salon": {
+      "$cle": {
+        ".read": "($cle === 'pornic-r47p-85d5-v3kh' || $cle.matches(/^prive-[a-z0-9]{20}$/))",
+        "membres": {
+          "$id": {
+            ".write": "($cle === 'pornic-r47p-85d5-v3kh' || $cle.matches(/^prive-[a-z0-9]{20}$/))",
+            ".validate": "$id.matches(/^[A-Z0-9]{16}$/) && newData.hasChildren(['n', 't', 'w', 'e'])",
+            "n": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 14"
+            },
+            "t": {
+              ".validate": "newData.isNumber() && newData.val() <= now"
+            },
+            "w": {
+              ".validate": "newData.isBoolean()"
+            },
+            "e": {
+              ".validate": "newData.val() === 'libre' || newData.val() === 'partie'"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "messages": {
+          "$m": {
+            ".write": "($cle === 'pornic-r47p-85d5-v3kh' || $cle.matches(/^prive-[a-z0-9]{20}$/)) && ((!data.exists() && newData.exists()) || (data.exists() && !newData.exists() && data.child('t').val() < now - 604800000))",
+            ".validate": "$m.length <= 30 && newData.hasChildren(['i', 'n', 'x', 't'])",
+            "i": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16"
+            },
+            "n": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 14"
+            },
+            "x": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+            },
+            "t": {
+              ".validate": "newData.val() === now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "defis": {
+          "$id": {
+            ".write": "($cle === 'pornic-r47p-85d5-v3kh' || $cle.matches(/^prive-[a-z0-9]{20}$/))",
+            ".validate": "$id.matches(/^[A-Z0-9]{16}$/) && newData.hasChildren(['d', 'n', 'c', 'k', 'g', 't'])",
+            "d": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16"
+            },
+            "n": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 14"
+            },
+            "c": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9]{6}$/)"
+            },
+            "k": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9]{16}$/)"
+            },
+            "g": {
+              ".validate": "newData.val() === 301 || newData.val() === 501 || newData.val() === 701"
+            },
+            "t": {
+              ".validate": "newData.isNumber() && newData.val() <= now"
+            },
+            "r": {
+              ".validate": "newData.val() === true"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "relais": {
+          "$cote": {
+            ".write": "$cle.matches(/^prive-[a-z0-9]{20}$/)",
+            ".validate": "($cote === '0' || $cote === '1') && newData.hasChildren(['x', 't'])",
+            "x": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20000"
+            },
+            "t": {
+              ".validate": "newData.val() === now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "image": {
+          "$cote": {
+            ".write": "$cle.matches(/^prive-[a-z0-9]{20}$/)",
+            ".validate": "($cote === '0' || $cote === '1') && newData.hasChildren(['x', 't'])",
+            "x": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 150000"
+            },
+            "t": {
+              ".validate": "newData.val() === now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
     }
   }
 }
