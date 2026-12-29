@@ -806,8 +806,19 @@
     var i, n = 0, k = 0; for (i = 0; i < NP; i++) if (F[i] > HI) { n++; if (E[i] <= HI) k++; }
     return n > 200 ? k / n : 0;
   }
+  // Lumière moyenne de la cible, de 0 à 255.
+  function glow(v) {
+    var x, y, r = 165, n = 0, t = 0;
+    for (y = -r; y <= r; y += 5) for (x = -r; x <= r; x += 5) if (x * x + y * y < r * r) { var i = 3 * (Math.floor((y + HALF) * PX) * S + Math.floor((x + HALF) * PX)), q = v[i] + v[i + 1] + v[i + 2]; if (q) { t += q; n += 3; } }
+    return n ? t / n : 0;
+  }
   Tracker.prototype.analyse = function (v, g, now) {
     this.at = now;
+    // Éclairage éteint : les fléchettes ne se voient plus et la cible passerait pour vide. On attend la lumière, sauf si le joueur touche « Relancer ».
+    var lum = glow(v);
+    if (!this.want && lum < (this.vide ? 0.4 * this.lum : 40)) { if (!this.dark) this.note('noir', Math.round(lum)); this.dark = true; this.odd = 0; this.emit('noir'); return; }
+    if (this.dark) { this.dark = false; this.emit('clair'); }
+    if (this.want || !this.vide) this.lum = lum;
     if (!this.vide) {
       if (this.o.old && !this.want && this.left(v, g, this.o.old)) { this.emit('reste'); return; }
       this.want = false; this.empty(v, g); this.emit('vide', { first: true }); return;
@@ -1013,9 +1024,9 @@
   function held(e, now) { return e.ok && !!e.hold && now - e.hold < Fusion.HOLD; }
   Fusion.prototype.add = function (i, t, d, now) {
     var e = this.eye[i], me = this;
-    if (t !== 'gene' && t !== 'reste') e.hold = 0;
+    if (t !== 'gene' && t !== 'reste' && t !== 'noir' && t !== 'clair') e.hold = 0;
     if (t === 'perdu') { e.ok = false; this.emit('perdu', { eye: i, left: this.live() }); return; }
-    if (t === 'gene' || t === 'reste') { this.emit(t, { eye: i }); return; }
+    if (t === 'gene' || t === 'reste' || t === 'noir' || t === 'clair') { this.emit(t, { eye: i }); return; }
     e.ok = true;
     if (t === 'vide') {
       e.fresh = e.empty = true; e.count = 0;
@@ -1045,7 +1056,10 @@
     if (!g.out && n < need && this.eye.some(function (e, i) { return held(e, now) && !g.L.some(function (q) { return q.eye === i; }); })) return;
     if (!g.out && n === 1 && this.live() === 2) {   // deux caméras, une seule fléchette, deux endroits différents : on garde la lecture la plus nette, à vérifier
       var o = this.groups.filter(function (q) { return q !== g && !q.out && !q.dead && q.L.length === 1 && q.L[0].eye !== g.L[0].eye && !q.late && !g.late; })[0];
-      if (o) { g.clash = o.clash = true; if (o.L[0].sure && !g.L[0].sure) { var z = g; g = o; o = z; } o.dead = o.done = true; g.other = [o.L[0].x, o.L[0].y]; }
+      if (o) {
+        // Une lecture posée sur une fléchette déjà comptée est sans doute cette fléchette relue : l'autre passe devant.
+        var L = this.groups, again = function (q) { return L.some(function (k) { return k.out && Math.pow(k.out.x - q.L[0].x, 2) + Math.pow(k.out.y - q.L[0].y, 2) < 64; }); }, ag = again(g), ao = again(o);
+        g.clash = o.clash = true; if (ag !== ao ? ag : o.L[0].sure && !g.L[0].sure) { var z = g; g = o; o = z; } o.dead = o.done = true; g.other = [o.L[0].x, o.L[0].y]; }
     }
     if (!g.out && n < 2 && this.live() > 2) { g.dead = true; return; }   // vue par une seule caméra sur trois : une ombre ou un reflet
     var m = n > 1 ? meet(g.L) : g.L[0];
@@ -1057,13 +1071,14 @@
     }
     // Deux caméras qui lisent la même case ont raison ensemble : le point moyen ne doit pas passer de l'autre côté d'un fil.
     var same = n > 1 ? g.L.map(function (q) { return scoreAt(q.x, q.y).l; }) : [], gap = function (q) { return Math.pow(q.x - m.x, 2) + Math.pow(q.y - m.y, 2); };
-    if (n === 2 && same[0] === same[1] && scoreAt(m.x, m.y).l !== same[0]) { var c = gap(g.L[0]) < gap(g.L[1]) ? g.L[0] : g.L[1]; if (gap(c) < 100) m = { x: c.x, y: c.y, off: m.off, far: m.far, moved: true }; }
+    var nb = g.L.map(function (q) { return scoreAt(q.x, q.y).n; });   // même numéro, l'une dans le triple et l'autre à côté : le point moyen reste au moins dans ce numéro
+    if (n === 2 && (same[0] === same[1] ? scoreAt(m.x, m.y).l !== same[0] : nb[0] && nb[0] === nb[1] && scoreAt(m.x, m.y).n !== nb[0])) { var c = gap(g.L[0]) < gap(g.L[1]) ? g.L[0] : g.L[1]; if (gap(c) < 100) m = { x: c.x, y: c.y, off: m.off, far: m.far, moved: true }; }
     var s = scoreAt(m.x, m.y), agree = n > 1 && m.off.filter(function (o) { return o < 2.5; }).length > 1 && m.far < n - 1;
     var d = g.out || {}, was = d.l;
     d.x = m.x; d.y = m.y; d.n = s.n; d.m = s.m; d.v = s.v; d.l = s.l; d.cams = n; d.late = !!g.late;
     d.sure = agree && !m.moved && wireDistance(m.x, m.y) > 1.2 && (n !== 2 || same[0] === s.l || same[1] === s.l); d.alt = null; d.raw = null; d.alts = null;
     if (n === 1) { d.alt = g.other || g.L[0].alt || null; d.raw = g.L[0].raw || null; if (this.live() === 1) d.sure = !!g.L[0].sure; }   // seule caméra encore en service : son propre avis compte
-    d.yeux = g.L.map(function (q) { return [q.eye, +q.x.toFixed(1), +q.y.toFixed(1)]; });   // lecture de chaque caméra, gardée avec les essais
+    d.yeux = g.L.map(function (q) { return [q.eye, +q.x.toFixed(1), +q.y.toFixed(1)].concat(q.both ? [q.both] : []); });   // lecture de chaque caméra, gardée avec les essais
     if (n > 1) this.clash = 0;
     else if (g.clash && !g.told) { g.told = true; this.clash = (this.clash || 0) + 1; if (this.clash === 2) this.emit('desaccord', {}); }
     if (!g.out) { g.out = d; this.count++; this.emit('dart', d); } else if (!d.fixed && was !== d.l) this.emit('precise', d);
@@ -1097,7 +1112,7 @@
   }
 
   var V = { ORDER: ORDER, R: R, SEG: SEG, scoreAt: scoreAt, wireDistance: wireDistance, neighbours: neighbours, apply: apply, inv: inv, mul: mul, norm: norm, fromPoints: fromPoints, findBoard: findBoard, refine: refine,
-    S: S, PX: PX, HALF: HALF, warp: warp, fit: fit, quiet: quiet, cameraPose: cameraPose, tailShift: tailShift, diffMap: diffMap, blobs: blobs, findDart: findDart, Tracker: Tracker, Fusion: Fusion, meet: meet, align: align, digest: digest, undigest: undigest, turned: turned, sure: sure, keepTop: keepTop, placement: placement };
+    S: S, PX: PX, HALF: HALF, warp: warp, fit: fit, quiet: quiet, cameraPose: cameraPose, tailShift: tailShift, diffMap: diffMap, blobs: blobs, findDart: findDart, Tracker: Tracker, Fusion: Fusion, meet: meet, align: align, digest: digest, undigest: undigest, glow: glow, turned: turned, sure: sure, keepTop: keepTop, placement: placement };
   root.PDCVision = V;
   if (typeof module !== 'undefined' && module.exports) module.exports = V;
 })(typeof window !== 'undefined' ? window : globalThis);
