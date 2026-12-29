@@ -329,12 +329,13 @@
     })[0];
   }
   function tick(now) {
-    raf = 0; if (!sw) return;
+    raf = 0; if (!sw || (window.PDCOuverture && window.PDCOuverture.hold)) return;   // attend la fin de l'animation d'ouverture
     var dt = Math.min(0.05, (now - last) / 1000 || 0.016), e = calm.matches ? 1 : 1 - Math.exp(-dt * (drag ? 32 : 9)); last = now;
     rot += (rotTo - rot) * e; zoom += (zoomTo - zoom) * e;
     if (Math.abs(rotTo - rot) < 0.03 && Math.abs(zoomTo - zoom) < 0.0008) { rot = rotTo; zoom = zoomTo; draw(); wheel.user = false; return; }
     draw(); raf = requestAnimationFrame(tick);
   }
+  window.addEventListener('pdc-ouverture', function () { wake(); });
   function wake() { if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } }
   function clampZ(z) { return clamp(z, wheel.min || 0, 1); }
   function toFront(i, auto) { var d = -i * STEP - rotTo; rotTo += wheel.arc ? d : d - 360 * Math.round(d / 360); if (!auto) { wheel.user = true; settle(); } wake(); }
