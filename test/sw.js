@@ -3,7 +3,7 @@
    Stratégie : on sert immédiatement ce qui est en cache (démarrage instantané, même sans réseau),
    et on met à jour le cache en arrière-plan. Une nouvelle version s'affiche donc au lancement suivant.
    Pour forcer un nettoyage complet après une grosse modification, augmentez CACHE_VERSION. */
-const CACHE_VERSION = 'pdc-test-V20.6T10-20261229';
+const CACHE_VERSION = 'pdc-test-V20.6T11-20261229';
 
 const PRECACHE = [
   './',
