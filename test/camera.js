@@ -582,6 +582,7 @@
     if (isOpen && mode === 'play' && id === session) timer = setTimeout(loop, TICK);
   }
   function cut() { return !far && seen[0] ? part(seen[0]) : ''; }
+  var DARK = 'La cible est trop sombre : allumez l\'éclairage. Pour jouer quand même, retirez les fléchettes et touchez « Relancer ».';
   function onEvent(t, d) {
     if (t === 'retrait' || (t === 'vide' && !(d && d.first))) keepLast();
     if (film) { filmed(t, d || {}); return; }
@@ -613,7 +614,9 @@
         }
       }
       if (!visit || !darts.length) keepEmpty();
-    } else if (t === 'gene') status('Cible cachée : la lecture reprendra quand elle sera dégagée.');
+    } else if (t === 'noir') status(DARK, 'warn');
+    else if (t === 'clair') { if (!missT) status(count() ? 'Lumière revenue : la lecture reprend.' : 'Lumière revenue.', 'ok'); }
+    else if (t === 'gene') status('Cible cachée : la lecture reprendra quand elle sera dégagée.');
     else if (t === 'perdu' && d && d.left) { if (seen[d.eye]) seen[d.eye].moved = true; tabs(); status(((seen[d.eye] || {}).err || nameOf(seen[d.eye]) + ' ne reconnaît plus la cible.') + ' La lecture continue avec ' + (d.left > 1 ? 'les autres' : 'l\'autre') + '. Touchez « Recalibrer » entre deux volées.', 'warn'); }
     else if (t === 'perdu') status('La cible n\'est plus reconnue. Touchez « Relancer », ou « Recalibrer » si le téléphone a bougé.', 'err');
   }
@@ -638,9 +641,10 @@
   function missStop() { clearTimeout(missT); missT = null; }
   // ---------- Deuxième téléphone ----------
   // Côté caméra : chaque lecture est envoyée à l'écran de la partie, qui décide du reste.
-  function flatDart(d) { return { id: d.id, x: +d.x.toFixed(1), y: +d.y.toFixed(1), ax: d.ax ? +d.ax.toFixed(4) : 0, ay: d.ay ? +d.ay.toFixed(4) : 0, sure: !!d.sure, late: !!d.late, cams: d.cams || 1, alt: d.alt || null, raw: d.raw || null }; }
+  function flatDart(d) { return { id: d.id, x: +d.x.toFixed(1), y: +d.y.toFixed(1), ax: d.ax ? +d.ax.toFixed(4) : 0, ay: d.ay ? +d.ay.toFixed(4) : 0, sure: !!d.sure, late: !!d.late, cams: d.cams || 1, alt: d.alt || null, raw: d.raw || null, both: d.both || null }; }
   function filmed(t, d) {
     var m = { t: 'ev', e: t };
+    if (t === 'retrait' || t === 'vide') try { m.mod = window.PDCModele ? window.PDCModele.info() : null; } catch (e) {}
     if (t === 'dart') {
       if (!d.id) d.id = ++dartId;
       if (darts.length < 3) { darts.push(d); keepDart(d); }
@@ -650,6 +654,8 @@
     else if (t === 'desaccord') return;
     else if (t === 'retrait') status('Retrait des fléchettes…');
     else if (t === 'reste') status('Il reste une fléchette dans la cible : retirez-la. Si la cible est vide, touchez « Relancer ».', 'warn');
+    else if (t === 'noir') { status(DARK, 'warn'); return; }
+    else if (t === 'clair') { status('Lumière revenue.', 'ok'); return; }
     else if (t === 'gene') status('Cible cachée : la lecture reprendra quand elle sera dégagée.');
     else if (t === 'perdu' && d.left) { seen[d.eye].moved = true; tabs(); status(nameOf(seen[d.eye]) + ' ne reconnaît plus la cible. La lecture continue.', 'warn'); return; }
     else if (t === 'perdu') status('La cible n\'est plus reconnue. Touchez « Relancer », ou « Recalibrer » si le téléphone a bougé.', 'err');
@@ -678,10 +684,12 @@
     var x = +q.x, y = +q.y; if (!isFinite(x) || !isFinite(y)) return null;
     var pt = function (a) { return Array.isArray(a) && isFinite(a[0]) && isFinite(a[1]) ? [+a[0], +a[1]] : null; };
     var s = V.scoreAt(x, y), ax = +q.ax || 0, ay = +q.ay || 0, l = Math.sqrt(ax * ax + ay * ay); if (!(l > 0.5)) { ax = 0; ay = l = 1; }
-    return { id: q.id, x: x, y: y, ax: ax / l, ay: ay / l, n: s.n, m: s.m, v: s.v, l: s.l, sure: !!q.sure, late: !!q.late, cams: +q.cams || 1, alt: pt(q.alt), raw: pt(q.raw) };
+    return { id: q.id, x: x, y: y, ax: ax / l, ay: ay / l, n: s.n, m: s.m, v: s.v, l: s.l, sure: !!q.sure, late: !!q.late, cams: +q.cams || 1, alt: pt(q.alt), raw: pt(q.raw), both: q.both && pt(q.both.regle) && pt(q.both.modele) ? { regle: pt(q.both.regle), modele: pt(q.both.modele).concat(+q.both.modele[2] || 0) } : null };
   }
+  var farMod = null;
   function cross(m) {   // les deux filment : même traitement que deux caméras branchées sur un seul appareil
     var i = seen.length, live = isOpen && mode === 'play' && fusion && fusion.eye[i], now = performance.now(), d;
+    if (m.mod && typeof m.mod === 'object') farMod = m.mod;   // état du modèle sur l'autre téléphone, gardé avec les essais
     if (m.e === 'dart') {
       if (!m.d || farBy[m.d.id] || !(d = farDart(m.d))) return;
       farBy[d.id] = d; farCount++; if (live && fusion.eye[i].ok) fusion.add(i, 'dart', d, now);
@@ -838,7 +846,7 @@
     var data = { format: 'essai-camera-1', zoom: seen[0] && seen[0] !== eye ? seen[0].zoom : zoom, cameras: Math.max(1, seen.length) + (duo() ? 1 : 0), role: film ? 'deuxieme' : 'partie', version: (document.querySelector('meta[name="pdc-build"]') || {}).content || '', vide: ref(v.vide), finales: fin.map(function (d) { return d.l; }),
       lues: v.lues.map(function (q) { return { l: q.l, x: q.x, y: q.y, sure: q.sure, late: q.late, cams: q.cams, alt: q.alt, raw: q.raw, both: q.both, yeux: q.yeux, img: ref(q.s) }; }) };
     try { data.journal = ((seen[0] && seen[0] !== eye ? seen[0].tracker : tracker) || {}).log; } catch (e) {}
-    try { data.modele = window.PDCModele ? window.PDCModele.info() : null; } catch (e) {}
+    try { data.modele = window.PDCModele ? window.PDCModele.info() : null; if (duo() && farMod && JSON.stringify(farMod).length < 1500) data.modele2 = farMod; } catch (e) {}
     if (v.fin && v.lues.length < 3) data.fin = ref(v.fin);
     data.nonVues = darts.filter(function (d) { return d.miss; }).length;
     data.corrige = data.finales.slice(0, 3 - data.nonVues).join() !== data.lues.map(function (q) { return q.l; }).join();
