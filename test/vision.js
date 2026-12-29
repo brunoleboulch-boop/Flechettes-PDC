@@ -689,7 +689,7 @@
   }
   Tracker.prototype.reset = function () {
     this.prev = null; this.mask = null; this.vide = null; this.ref = null; this.busy = null; this.sum = null; this.nsum = 0;
-    this.count = 0; this.known = []; this.light = null; this.phase = 'init'; this.still = 0; this.done = false; this.odd = 0; this.hold = null; this.want = false; this.stuck = 0; this.log = [];
+    this.count = 0; this.known = []; this.light = null; this.phase = 'init'; this.still = 0; this.done = false; this.odd = 0; this.hold = null; this.want = false; this.stuck = 0; this.log = []; this.asking = null;
   };
   Tracker.prototype.emit = function (t, d) { if (this.o.onEvent) this.o.onEvent(t, d || {}); };
   Tracker.prototype.moving = function (g) {   // part de la cible qui a bougé depuis l'image précédente
@@ -804,7 +804,12 @@
     if (this.phase === 'retrait') { this.ref = v; this.late(v, E); return; }
     if (this.busy === null && this.count) { var f = diffMap(this.ref, this.vide); this.busy = f.map(function (q) { return q > HI ? 1 : 0; }); }
     var d = findDart(v, D, this.cam, this.busy, this.light);
-    if (!d || d.score < 18) { if (s.big < 400) this.ref = v; return; }   // petite tache : reflet ou ombre, on l'intègre
+    if (!d || d.score < 18) {
+      var old = this.ref;
+      if (s.big < 400) this.ref = v;   // petite tache : reflet ou ombre, on l'intègre
+      if (d && s.big >= 100 && this.asking !== old) { this.asking = this.ref; this.doubt(d, v, old); }
+      return;
+    }
     if (d.elbow) this.light = d.elbow;
     var before = this.ref;
     this.ref = v;
@@ -826,6 +831,19 @@
     };
     this.hold = job;
     if (!this.o.ask || !this.o.ask(v, before, end)) end(null);   // sans modèle : lecture habituelle, aussitôt
+  };
+  // Trace trop faible pour la règle, par exemple une fléchette plantée dans l'anneau, au ras de l'image : on ne l'annonce que si le modèle en est sûr.
+  Tracker.prototype.doubt = function (d, v, before) {
+    var me = this, job = {};
+    if (!this.o.ask) return;
+    this.hold = job;
+    if (!this.o.ask(v, before, function (L) {
+      if (me.hold !== job) return;
+      me.hold = null;
+      var b = L && L[0];
+      if (!b || b.p < MODEL_DOUBT || away(b, d) > MODEL_FAR || me.known.some(function (q) { return away(q, b) < 6; })) return;
+      d.rule = { x: d.x, y: d.y }; merge(d, b); d.x = b.x; d.y = b.y; me.ref = v; me.busy = null; me.add(d, false);
+    })) this.hold = null;
   };
   // Avis du modèle (voir modele.js) : L = endroits probables de la pointe { x, y, p }, du plus sûr au moins sûr.
   function away(a, b) { return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2)); }
@@ -851,7 +869,7 @@
     if (!keep.length && found.length > 1 && L[0] && L[0].p >= MODEL_SURE) { merge(found[0], L[0]); keep.push(found[0]); }
     return keep;
   }
-  var MODEL_SURE = 0.6, MODEL_SEEN = 0.45, MODEL_HINT = 0.2, MODEL_FAR = 25;   // confiances de 0 à 1 ; distance en mm
+  var MODEL_SURE = 0.6, MODEL_SEEN = 0.45, MODEL_HINT = 0.2, MODEL_FAR = 25, MODEL_DOUBT = 0.5;   // confiances de 0 à 1 ; distance en mm
   Tracker.prototype.add = function (q, clear) {
     var sc = scoreAt(q.x, q.y);
     this.count++; this.known.push(q); this.note('lu', Math.round(q.x), Math.round(q.y));
