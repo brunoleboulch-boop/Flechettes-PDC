@@ -767,7 +767,7 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261230-0900-test">
+<meta name="pdc-build" content="20261230-1000-test">
 </head>
 <body>
 <script src="ouverture.js"></script>
@@ -4349,6 +4349,22 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
         window.speechSynthesis.speak(u);
       } catch(e) {}
     }
+    // COPIE DE TEST : terme anglais (« bust ») dit par une voix anglaise, britannique d'abord, sur le téléphone avant en ligne.
+    // Sans voix anglaise, ou si elle échoue, la voix française habituelle lit une écriture proche du son anglais.
+    function speakEn(text, approx) {
+      if (muted() || !window.speechSynthesis) return;
+      var vs = allVoices().filter(function(v){ return /^en/i.test(v.lang) && (v.localService || navigator.onLine !== false); });
+      function rank(v) { return (v.localService ? 0 : 2) + (/^en[-_]GB/i.test(v.lang) ? 0 : 1); }
+      vs.sort(function(a, b){ return rank(a) - rank(b); });
+      if (!vs.length) { speak(approx); return; }
+      try {
+        var u = new SpeechSynthesisUtterance(text);
+        u.voice = vs[0]; u.lang = vs[0].lang; u.rate = 1.0; u.pitch = 1.0; u.volume = 1;
+        u.onerror = function(e){ if (!/^(interrupted|canceled|not-allowed)$/.test(e.error)) speak(approx); };
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+      } catch(e) { speak(approx); }
+    }
     function volume() { var v = parseFloat(lsGet(AKEY)); return (v >= 0.2 && v <= 1) ? v : 1; }
     function setVolume(v) { lsSet(AKEY, String(v)); }
     // Applaudissements : lit de bruit + une centaine de claquements de mains aléatoires, fort et centré sur les médiums (audible sur un petit haut-parleur)
@@ -4416,7 +4432,7 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
         src.connect(g); g.connect(comp); comp.connect(ctx.destination); src.start();
       } catch(e) { crowdSynth(); }
     }
-    return { muted: muted, setMuted: setMuted, speak: speak, crowd: crowd, voices: voices, getVoiceId: getVoiceId, setVoiceId: setVoiceId, volume: volume, setVolume: setVolume };
+    return { muted: muted, setMuted: setMuted, speak: speak, speakEn: speakEn, crowd: crowd, voices: voices, getVoiceId: getVoiceId, setVoiceId: setVoiceId, volume: volume, setVolume: setVolume };
   })();
 
   // Réglages « Son et voix » de l'accueil : choix de la voix, volume des applaudissements, essais
@@ -4815,7 +4831,7 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
         fx(C.over ? 'MATCH !' : 'JEU !', 'win');
         if (C.over) Sound.crowd();
       } else if (cell.st === 'bust') {
-        Sound.speak('Bust'); fx('BUST', 'bust');
+        Sound.speakEn('Bust', 'Beust'); fx('BUST', 'bust');
       } else if (v === 180) {
         Sound.speak('Cent quatre-vingts !'); Sound.crowd(); fx('180 !', 'big');
       } else {
