@@ -788,6 +788,7 @@
     var data = { format: 'essai-camera-1', zoom: seen[0] && seen[0] !== eye ? seen[0].zoom : zoom, cameras: Math.max(1, seen.length), vide: ref(v.vide), finales: fin.map(function (d) { return d.l; }),
       lues: v.lues.map(function (q) { return { l: q.l, x: q.x, y: q.y, sure: q.sure, late: q.late, cams: q.cams, alt: q.alt, raw: q.raw, both: q.both, img: ref(q.s) }; }) };
     try { data.journal = ((seen[0] && seen[0] !== eye ? seen[0].tracker : tracker) || {}).log; } catch (e) {}
+    try { data.modele = window.PDCModele ? window.PDCModele.info() : null; } catch (e) {}
     data.corrige = data.finales.join() !== data.lues.map(function (q) { return q.l; }).join();
     c.toBlob(function (b) {
       if (!b) return;
