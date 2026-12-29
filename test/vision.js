@@ -727,23 +727,38 @@
     var me = this, job = {}, end = function (L) {
       if (me.hold !== job) return;   // suivi relancé entre-temps
       me.hold = null;
-      if (L) merge(d, L);
-      found.forEach(function (q) { me.add(q, found.length === 1); });
+      var alone = found.length === 1;
+      if (L) found = judge(found, L, me.known);
+      found.forEach(function (q) { me.add(q, alone); });
     };
     this.hold = job;
-    if (found.length > 1 || !this.o.ask || !this.o.ask(v, before, end)) end(null);   // sans modèle : lecture habituelle, aussitôt
+    if (!this.o.ask || !this.o.ask(v, before, end)) end(null);   // sans modèle : lecture habituelle, aussitôt
   };
   // Avis du modèle (voir modele.js) : L = endroits probables de la pointe { x, y, p }, du plus sûr au moins sûr.
-  function merge(d, L) {
-    var b = L[0]; if (!b) return;
-    var gap = Math.sqrt(Math.pow(b.x - d.x, 2) + Math.pow(b.y - d.y, 2)), same = scoreAt(b.x, b.y).l === scoreAt(d.x, d.y).l;
+  function away(a, b) { return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2)); }
+  function merge(d, b) {
+    var gap = away(b, d), same = scoreAt(b.x, b.y).l === scoreAt(d.x, d.y).l;
     d.both = { regle: [+d.x.toFixed(1), +d.y.toFixed(1)], modele: [+b.x.toFixed(1), +b.y.toFixed(1), +b.p.toFixed(2)] };   // gardé avec les essais, pour comparer les deux lectures
-    if (b.p >= MODEL_SURE) {
+    if (b.p >= MODEL_SURE || gap > MODEL_FAR) {
       if (!same) d.alt = [d.x, d.y];
       d.x = b.x; d.y = b.y; d.raw = null;
     } else if (!same && gap > 3) d.alt = [b.x, b.y];
   }
-  var MODEL_SURE = 0.6;
+  // Fléchettes à garder. Une lecture que le modèle ne retrouve nulle part est une ombre, une main ou un reflet : on ne l'annonce pas.
+  function judge(found, L, known) {
+    var keep = [];
+    found.forEach(function (d) {
+      var near = L.filter(function (b) { return away(b, d) <= MODEL_FAR && b.p >= MODEL_HINT; })[0], b = near;
+      if (found.length === 1 && L[0] && L[0].p >= (near ? MODEL_SURE : MODEL_SEEN)) b = L[0];
+      if (!b || keep.some(function (q) { return q.seen === b; })) return;
+      var at = { x: d.x, y: d.y };
+      if (known.some(function (q) { return q.rule && away(q.rule, at) < 1 && d.ax * q.ax + d.ay * q.ay > 0.995; })) return;   // la même fléchette, qui a seulement bougé
+      merge(d, b); d.rule = at; d.seen = b; keep.push(d);
+    });
+    if (!keep.length && found.length > 1 && L[0] && L[0].p >= MODEL_SURE) { merge(found[0], L[0]); keep.push(found[0]); }
+    return keep;
+  }
+  var MODEL_SURE = 0.6, MODEL_SEEN = 0.45, MODEL_HINT = 0.2, MODEL_FAR = 25;   // confiances de 0 à 1 ; distance en mm
   Tracker.prototype.add = function (q, clear) {
     var sc = scoreAt(q.x, q.y);
     this.count++; this.known.push(q);
