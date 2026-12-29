@@ -767,7 +767,7 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261230-1000-test">
+<meta name="pdc-build" content="20261230-1100-test">
 </head>
 <body>
 <script src="ouverture.js"></script>
@@ -7587,6 +7587,7 @@ body.cam-on { overflow: hidden; }
 .cm-ov { position: fixed; inset: 0; z-index: 8900; display: none; flex-direction: column; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom)); background: #12100c; color: #f7f3ea; font-family: var(--font-body, 'DM Sans', sans-serif); }
 .cm-ov.show { display: flex; }
 .cm-top { display: flex; align-items: center; gap: 8px; }
+#cm-again { display: none; flex: 1; } .playing #cm-again { display: block; } .playing .cm-title { display: none; }
 .cm-title { flex: 1; text-align: center; font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 1rem; }
 .cm-title small { opacity: 0.7; font-weight: 500; }
 .cm-btn { min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid #4a4336; background: #262118; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }

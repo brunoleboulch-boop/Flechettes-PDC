@@ -713,6 +713,14 @@
   };
   // Bouton « Relancer » : la prochaine image nette devient la nouvelle cible vide, comme si le retrait venait d'être vu.
   Tracker.prototype.restart = function () { this.want = true; this.hold = null; this.still = 0; this.sum = null; this.nsum = 0; this.done = false; };
+  // Reste-t-il une fléchette, par rapport à une ancienne image de la cible vide ?
+  Tracker.prototype.left = function (v, g, old) {
+    var f = fit(v, old); if (!f || f.move > 40) return false;
+    var H = this.H, w = v; if (f.move > 0.4) { this.H = norm(mul(H, f.M)); w = this.view(g); }
+    var cam = cameraPose(this.H, this.o.w, this.o.h, this.o.zoom); this.H = H;
+    var E = quiet(diffMap(w, old)), e = strong(E), d = e.big >= 45 && e.n < 0.16 * NP ? findDart(w, E, cam, null) : null;
+    return !!d && d.score > 60 && d.len > 50;
+  };
   Tracker.prototype.note = function (t, a, b) { this.log.push([Math.round(this.at || 0), t, a || 0, b || 0]); if (this.log.length > 60) this.log.shift(); };   // journal joint aux essais
   // Recale la vue si la caméra a bougé ou refait sa mise au point depuis l'image de la cible vide.
   Tracker.prototype.realign = function (v, g) {
@@ -728,7 +736,8 @@
     var m = this.moving(small());
     // Ombre qui tremble, feuillage au soleil : si rien n'est immobile depuis 6 s, on se contente d'une image presque nette.
     if (m <= 0.0012 || !this.calm) this.calm = now;
-    if (m > (now - this.calm > 6000 ? 0.004 : 0.0012)) { this.still = now; this.sum = null; this.nsum = 0; this.done = false; return 'bouge'; }
+    if (now - this.calm > 6000 && !this.shaky) this.note('agite', +m.toFixed(4)); this.shaky = now - this.calm > 6000;
+    if (m > (this.shaky ? 0.004 : 0.0012)) { this.still = now; this.sum = null; this.nsum = 0; this.done = false; return 'bouge'; }
     if (now - this.still < 280) return 'attente';
     if (this.done && now - this.done < 1500) return 'pret';
     // moyenne de 3 images nettes : moins de bruit
@@ -764,8 +773,15 @@
   };
   Tracker.prototype.analyse = function (v, g, now) {
     this.at = now;
-    if (!this.vide) { this.want = false; this.empty(v, g); this.emit('vide', { first: true }); return; }
-    if (this.want) { this.want = false; this.note('relance'); this.empty(v, g); this.emit('vide', { forced: true }); return; }
+    if (!this.vide) {
+      if (this.o.old && !this.want && this.left(v, g, this.o.old)) { this.emit('reste'); return; }
+      this.want = false; this.empty(v, g); this.emit('vide', { first: true }); return;
+    }
+    if (this.want) {
+      this.want = false;
+      if (!(now - this.asked < 15000) && this.left(v, g, this.vide)) { this.asked = now; this.note('reste'); this.emit('reste'); return; }   // deuxième appui : on fait confiance au joueur
+      this.asked = 0; this.note('relance'); this.empty(v, g); this.emit('vide', { forced: true }); return;
+    }
     v = this.realign(v, g);
     var D = quiet(diffMap(v, this.ref)), s = strong(D);
     if (D.ring) this.note('anneau');
@@ -823,7 +839,7 @@
   var MODEL_SURE = 0.6;
   Tracker.prototype.add = function (q, clear) {
     var sc = scoreAt(q.x, q.y);
-    this.count++; this.known.push(q);
+    this.count++; this.known.push(q); this.note('lu', Math.round(q.x), Math.round(q.y));
     q.n = sc.n; q.m = sc.m; q.v = sc.v; q.l = sc.l;
     if (q.alt && scoreAt(q.alt[0], q.alt[1]).l === q.l) q.alt = null;
     q.sure = clear && !q.alt && wireDistance(q.x, q.y) > 1.8 && q.len > 38 && Math.abs(q.cs) > 0.8;
@@ -924,12 +940,13 @@
   function held(e, now) { return e.ok && !!e.hold && now - e.hold < Fusion.HOLD; }
   Fusion.prototype.add = function (i, t, d, now) {
     var e = this.eye[i], me = this;
-    if (t !== 'gene') e.hold = 0;
+    if (t !== 'gene' && t !== 'reste') e.hold = 0;
     if (t === 'perdu') { e.ok = false; this.emit('perdu', { eye: i, left: this.live() }); return; }
-    if (t === 'gene') { this.emit('gene', { eye: i }); return; }
+    if (t === 'gene' || t === 'reste') { this.emit(t, { eye: i }); return; }
     e.ok = true;
     if (t === 'vide') {
       e.fresh = e.empty = true; e.count = 0;
+      if (d.forced && !this.groups.length && this.phase !== 'init') { this.emit('vide', { forced: true }); return; }
       if (d.first && this.phase !== 'init') return;
       if (this.phase === 'init') { if (this.eye.every(function (q) { return q.empty || !q.ok; })) { this.phase = 'jeu'; this.emit('vide', { first: true }); } }
       else if (this.groups.length && !this.clearAt) this.clearAt = now;
