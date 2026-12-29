@@ -365,6 +365,42 @@
     }
     return { x: dx, y: dy };
   }
+  // La caméra a bougé, ou refait sa mise au point : déformation (affine) entre deux vues redressées, estimée sur la cible seule,
+  // sans les chiffres (ils sont en avant, et leur anneau peut tourner). Renvoie { M : passage de ref à cur en mm, move : déplacement maximal en mm } ou null.
+  function fit(cur, ref) {
+    var small = function (v, k) {   // image grise réduite k fois
+      var n = S / k, o = new Float32Array(n * n);
+      for (var y = 0; y < S; y++) for (var x = 0; x < S; x++) { var i = 3 * (y * S + x); o[((y / k) | 0) * n + ((x / k) | 0)] += (v[i] + 2 * v[i + 1] + v[i + 2]) / (4 * k * k); }
+      return o;
+    };
+    var q = [0, 0, 0, 0, 0, 0], i, j;   // déplacement en mm : q0 + q1 X + q2 Y, q3 + q4 X + q5 Y (X, Y de -1 à 1)
+    for (var lev = 0; lev < 3; lev++) {
+      var k = [6, 3, 1.5][lev] | 0 || 1, n = S / k, A = small(cur, k), B = small(ref, k), px = PX / k, st = lev < 2 ? 1 : 3, g = 1, L = [];
+      for (i = 7; i < n * n; i += 13) if (B[i] > 45 && A[i] > 12 && B[i] < 245) L.push(A[i] / B[i]);
+      if (L.length < 60) return null;
+      L.sort(function (a, b) { return a - b; }); g = L[L.length >> 1];
+      for (var it = 0; it < 7; it++) {
+        var N = [], R = [0, 0, 0, 0, 0, 0]; for (i = 0; i < 36; i++) N.push(0);
+        for (var y = 2; y < n - 2; y += st) for (var x = 2 + y % st; x < n - 2; x += st) {
+          var p = y * n + x, X = ((x + 0.5) / px - HALF) / HALF, Y = ((y + 0.5) / px - HALF) / HALF; if (X * X + Y * Y > 0.72 || !B[p]) continue;
+          var gx = (B[p + 1] - B[p - 1]) * g / 2 * px, gy = (B[p + n] - B[p - n]) * g / 2 * px; if (gx * gx + gy * gy < 60 * px * px) continue;
+          var u = x + (q[0] + q[1] * X + q[2] * Y) * px, v = y + (q[3] + q[4] * X + q[5] * Y) * px, a = Math.floor(u), b = Math.floor(v); if (a < 0 || b < 0 || a > n - 2 || b > n - 2) continue;
+          var f = u - a, h = v - b, c = b * n + a, z = A[c] * (1 - f) * (1 - h) + A[c + 1] * f * (1 - h) + A[c + n] * (1 - f) * h + A[c + n + 1] * f * h; if (z < 2) continue;
+          var e = B[p] * g - z, w = 1 / (1 + e * e / 400), J = [gx, gx * X, gx * Y, gy, gy * X, gy * Y];
+          for (i = 0; i < 6; i++) { R[i] += w * J[i] * e; for (j = 0; j < 6; j++) N[6 * i + j] += w * J[i] * J[j]; }
+        }
+        for (i = 0; i < 6; i++) {   // résolution directe
+          var d = N[7 * i]; if (!(d > 1e-3)) return null;
+          for (j = 0; j < 6; j++) if (j !== i) { var m = N[6 * j + i] / d; for (var t = i; t < 6; t++) N[6 * j + t] -= m * N[6 * i + t]; R[j] -= m * R[i]; }
+        }
+        for (i = 0; i < 6; i++) q[i] += R[i] / N[7 * i];
+        if (!(Math.abs(q[0]) + Math.abs(q[1]) + Math.abs(q[2]) + Math.abs(q[3]) + Math.abs(q[4]) + Math.abs(q[5]) < 60)) return null;
+      }
+    }
+    var mx = 0;
+    for (i = 0; i < 12; i++) { var cx = 0.85 * Math.cos(i * Math.PI / 6), sy = 0.85 * Math.sin(i * Math.PI / 6); mx = Math.max(mx, Math.sqrt(Math.pow(q[0] + q[1] * cx + q[2] * sy, 2) + Math.pow(q[3] + q[4] * cx + q[5] * sy, 2))); }
+    return { M: [1 + q[1] / HALF, q[2] / HALF, q[0], q[4] / HALF, 1 + q[5] / HALF, q[3], 0, 0, 1], move: mx };
+  }
   function shift(ref, d) {   // image de référence décalée pour se superposer à l'image actuelle
     if (Math.abs(d.x) < 0.05 && Math.abs(d.y) < 0.05) return ref;
     var out = new Uint8Array(3 * NP), ix = Math.floor(-d.x), iy = Math.floor(-d.y), fx = -d.x - ix, fy = -d.y - iy;
@@ -380,8 +416,11 @@
   function diffMap(cur, ref) {
     var g = gains(cur, ref), out = new Uint8Array(NP), x, y, k, NB = [0, 3, -3, 3 * S, -3 * S, 3 * S + 3, 3 * S - 3, -3 * S + 3, -3 * S - 3];
     ref = shift(ref, drift(cur, ref, g[1]));
+    var hole = function (v, i) { return !(v[i] || v[i + 1] || v[i + 2]); }, near = [0, 12, -12, 12 * S, -12 * S];   // hors de l'image filmée : noir pur, dont le bord se déplace avec la caméra
     for (y = 12; y < S - 12; y++) for (x = 12; x < S - 12; x++) {
       var p = y * S + x, i = 3 * p, best = 1e9;
+      for (k = 0; k < 5; k++) if (hole(cur, i + near[k]) || hole(ref, i + near[k])) break;
+      if (k < 5) continue;
       var a = cur[i], b = cur[i + 1], c = cur[i + 2];
       for (k = 0; k < NB.length; k++) {
         var j = i + NB[k], u = Math.abs(a - ref[j] * g[0]), v = Math.abs(b - ref[j + 1] * g[1]), w = Math.abs(c - ref[j + 2] * g[2]);
@@ -631,6 +670,15 @@
     var X = ax * tip - ay * off, Y = ay * tip + ax * off;
     return { x: X, y: Y, alt: alt, raw: raw, ax: ax, ay: ay, len: tail - tip, elbow: el ? [el.x, el.y] : null, score: best.s, cs: best.cs, sl: best.sl };
   }
+  // L'anneau des chiffres a tourné ou vibré : les chiffres changent tout autour, ce n'est pas une fléchette. On oublie alors cette couronne.
+  function quiet(D) {
+    var c = new Uint16Array(20), i, n = 0, r, x, y;
+    for (i = 0; i < NP; i++) if (D[i] > HI) { x = (i % S + 0.5) / PX - HALF; y = (((i / S) | 0) + 0.5) / PX - HALF; r = x * x + y * y; if (r > 173 * 173) c[Math.floor((Math.atan2(y, x) / Math.PI + 1) * 9.999)]++; }
+    for (i = 0; i < 20; i++) if (c[i] > 24) n++;
+    if (n < 8) return D;
+    for (i = 0; i < NP; i++) { x = (i % S + 0.5) / PX - HALF; y = (((i / S) | 0) + 0.5) / PX - HALF; if (x * x + y * y > 171 * 171) D[i] = 0; }
+    D.ring = true; return D;
+  }
   // ---------- Suivi d'une partie ----------
   // o : { H (cible -> image vidéo), w, h (taille de la vidéo), zoom, onEvent(type, données) }
   // tick(now, small, full) : small() renvoie une petite image du cadre, full() la même zone en détail,
@@ -641,7 +689,7 @@
   }
   Tracker.prototype.reset = function () {
     this.prev = null; this.mask = null; this.vide = null; this.ref = null; this.busy = null; this.sum = null; this.nsum = 0;
-    this.count = 0; this.known = []; this.light = null; this.phase = 'init'; this.still = 0; this.done = false; this.odd = 0; this.hold = null;
+    this.count = 0; this.known = []; this.light = null; this.phase = 'init'; this.still = 0; this.done = false; this.odd = 0; this.hold = null; this.want = false; this.stuck = 0; this.log = [];
   };
   Tracker.prototype.emit = function (t, d) { if (this.o.onEvent) this.o.onEvent(t, d || {}); };
   Tracker.prototype.moving = function (g) {   // part de la cible qui a bougé depuis l'image précédente
@@ -663,10 +711,33 @@
   Tracker.prototype.view = function (g) {
     return warp(g.img, mul([g.k, 0, 0, 0, g.k, 0, 0, 0, 1], this.H), new Uint8Array(3 * NP), g.ox, g.oy);
   };
+  // Bouton « Relancer » : la prochaine image nette devient la nouvelle cible vide, comme si le retrait venait d'être vu.
+  Tracker.prototype.restart = function () { this.want = true; this.hold = null; this.still = 0; this.sum = null; this.nsum = 0; this.done = false; };
+  // Reste-t-il une fléchette, par rapport à une ancienne image de la cible vide ?
+  Tracker.prototype.left = function (v, g, old) {
+    var f = fit(v, old); if (!f || f.move > 40) return false;
+    var H = this.H, w = v; if (f.move > 0.4) { this.H = norm(mul(H, f.M)); w = this.view(g); }
+    var cam = cameraPose(this.H, this.o.w, this.o.h, this.o.zoom); this.H = H;
+    var E = quiet(diffMap(w, old)), e = strong(E), d = e.big >= 45 && e.n < 0.16 * NP ? findDart(w, E, cam, null) : null;
+    return !!d && d.score > 60 && d.len > 50;
+  };
+  Tracker.prototype.note = function (t, a, b) { this.log.push([Math.round(this.at || 0), t, a || 0, b || 0]); if (this.log.length > 60) this.log.shift(); };   // journal joint aux essais
+  // Recale la vue si la caméra a bougé ou refait sa mise au point depuis l'image de la cible vide.
+  Tracker.prototype.realign = function (v, g) {
+    var f = fit(v, this.vide); if (!f || f.move < 0.4 || f.move > 40) return v;
+    var H = this.H, a = strong(diffMap(v, this.vide)).n, w, b;
+    this.H = norm(mul(H, f.M)); w = this.view(g); b = strong(diffMap(w, this.vide)).n;
+    if (b > 0.9 * a) { this.H = H; return v; }   // pas mieux : ce n'était pas la caméra
+    this.mask = null; this.cam = cameraPose(this.H, this.o.w, this.o.h, this.o.zoom); this.note('recale', +f.move.toFixed(1));
+    return w;
+  };
   Tracker.prototype.tick = function (now, small, full) {
     if (this.hold) return 'lecture';   // le modèle donne son avis sur la dernière fléchette
     var m = this.moving(small());
-    if (m > 0.0012) { this.still = now; this.sum = null; this.nsum = 0; this.done = false; return 'bouge'; }
+    // Ombre qui tremble, feuillage au soleil : si rien n'est immobile depuis 6 s, on se contente d'une image presque nette.
+    if (m <= 0.0012 || !this.calm) this.calm = now;
+    if (now - this.calm > 6000 && !this.shaky) this.note('agite', +m.toFixed(4)); this.shaky = now - this.calm > 6000;
+    if (m > (this.shaky ? 0.004 : 0.0012)) { this.still = now; this.sum = null; this.nsum = 0; this.done = false; return 'bouge'; }
     if (now - this.still < 280) return 'attente';
     if (this.done && now - this.done < 1500) return 'pret';
     // moyenne de 3 images nettes : moins de bruit
@@ -690,11 +761,33 @@
     this.cam = cameraPose(this.H, this.o.w, this.o.h, this.o.zoom);
     this.vide = this.ref = v; this.busy = null; this.count = 0; this.known = []; this.phase = 'jeu'; this.odd = 0; this.light = null;
   };
+  // Retrait commencé, mais la cible ne ressemble plus tout à fait à l'image de départ (lumière, chiffre déplacé) :
+  // si plus rien n'a la forme d'une fléchette pendant 3 s, elle est vide.
+  Tracker.prototype.over = function (v, g, now) {
+    var E = quiet(diffMap(v, this.vide)), e = strong(E), d = e.big >= 45 && e.n <= 0.16 * NP ? findDart(v, E, this.cam, null) : null;
+    if (e.n > 0.16 * NP || (d && d.score > 30 && d.len > 40)) { this.stuck = 0; return false; }
+    if (e.big < 45) return false;   // vraiment vide : traité juste après
+    if (!this.stuck) this.stuck = now;
+    if (now - this.stuck < 2900) return false;
+    this.stuck = 0; this.note('repris', e.n, e.big); this.empty(v, g); this.emit('vide'); return true;
+  };
   Tracker.prototype.analyse = function (v, g, now) {
-    if (!this.vide) { this.empty(v, g); this.emit('vide', { first: true }); return; }
-    var D = diffMap(v, this.ref), s = strong(D);
+    this.at = now;
+    if (!this.vide) {
+      if (this.o.old && !this.want && this.left(v, g, this.o.old)) { this.emit('reste'); return; }
+      this.want = false; this.empty(v, g); this.emit('vide', { first: true }); return;
+    }
+    if (this.want) {
+      this.want = false;
+      if (!(now - this.asked < 15000) && this.left(v, g, this.vide)) { this.asked = now; this.note('reste'); this.emit('reste'); return; }   // deuxième appui : on fait confiance au joueur
+      this.asked = 0; this.note('relance'); this.empty(v, g); this.emit('vide', { forced: true }); return;
+    }
+    v = this.realign(v, g);
+    var D = quiet(diffMap(v, this.ref)), s = strong(D);
+    if (D.ring) this.note('anneau');
+    if (this.phase === 'retrait' && this.over(v, g, now)) return;
     if (s.big < 45) { if (!s.n) this.odd = 0; if (this.phase === 'jeu' && !this.count && !s.n) this.vide = this.ref = v; return; }
-    var E = this.ref === this.vide ? D : diffMap(v, this.vide), e = this.ref === this.vide ? s : strong(E);
+    var E = this.ref === this.vide ? D : quiet(diffMap(v, this.vide)), e = this.ref === this.vide ? s : strong(E);
     if (e.big < 45 && this.ref !== this.vide) { this.empty(v, g); this.emit('vide'); return; }   // plus aucune fléchette
     if (s.n > 0.16 * NP) {   // trop de changements : une personne, ou la caméra a été déplacée
       if (!this.odd) this.odd = now;
@@ -704,7 +797,7 @@
     this.odd = 0;
     // Fléchette enlevée ou ajoutée ? On compare la zone changée à la cible vide, avant et après.
     if (this.count) {
-      var F = diffMap(this.ref, this.vide), a = 0, b = 0;
+      var F = quiet(diffMap(this.ref, this.vide)), a = 0, b = 0;
       s.list.forEach(function (q) { q.px.forEach(function (p) { if (E[p] > HI) a++; if (F[p] > HI) b++; }); });
       if (b > 1.5 * a) { this.ref = v; if (this.phase !== 'retrait') { this.phase = 'retrait'; this.emit('retrait'); } this.late(v, E); return; }
     }
@@ -761,7 +854,7 @@
   var MODEL_SURE = 0.6, MODEL_SEEN = 0.45, MODEL_HINT = 0.2, MODEL_FAR = 25;   // confiances de 0 à 1 ; distance en mm
   Tracker.prototype.add = function (q, clear) {
     var sc = scoreAt(q.x, q.y);
-    this.count++; this.known.push(q);
+    this.count++; this.known.push(q); this.note('lu', Math.round(q.x), Math.round(q.y));
     q.n = sc.n; q.m = sc.m; q.v = sc.v; q.l = sc.l;
     if (q.alt && scoreAt(q.alt[0], q.alt[1]).l === q.l) q.alt = null;
     q.sure = clear && !q.alt && wireDistance(q.x, q.y) > 1.8 && q.len > 38 && Math.abs(q.cs) > 0.8;
@@ -862,12 +955,13 @@
   function held(e, now) { return e.ok && !!e.hold && now - e.hold < Fusion.HOLD; }
   Fusion.prototype.add = function (i, t, d, now) {
     var e = this.eye[i], me = this;
-    if (t !== 'gene') e.hold = 0;
+    if (t !== 'gene' && t !== 'reste') e.hold = 0;
     if (t === 'perdu') { e.ok = false; this.emit('perdu', { eye: i, left: this.live() }); return; }
-    if (t === 'gene') { this.emit('gene', { eye: i }); return; }
+    if (t === 'gene' || t === 'reste') { this.emit(t, { eye: i }); return; }
     e.ok = true;
     if (t === 'vide') {
       e.fresh = e.empty = true; e.count = 0;
+      if (d.forced && !this.groups.length && this.phase !== 'init') { this.emit('vide', { forced: true }); return; }
       if (d.first && this.phase !== 'init') return;
       if (this.phase === 'init') { if (this.eye.every(function (q) { return q.empty || !q.ok; })) { this.phase = 'jeu'; this.emit('vide', { first: true }); } }
       else if (this.groups.length && !this.clearAt) this.clearAt = now;
@@ -933,7 +1027,7 @@
   }
 
   var V = { ORDER: ORDER, R: R, SEG: SEG, scoreAt: scoreAt, wireDistance: wireDistance, neighbours: neighbours, apply: apply, inv: inv, mul: mul, norm: norm, fromPoints: fromPoints, findBoard: findBoard, refine: refine,
-    S: S, PX: PX, HALF: HALF, warp: warp, cameraPose: cameraPose, tailShift: tailShift, diffMap: diffMap, blobs: blobs, findDart: findDart, Tracker: Tracker, Fusion: Fusion, meet: meet, align: align, digest: digest, undigest: undigest, turned: turned, placement: placement };
+    S: S, PX: PX, HALF: HALF, warp: warp, fit: fit, quiet: quiet, cameraPose: cameraPose, tailShift: tailShift, diffMap: diffMap, blobs: blobs, findDart: findDart, Tracker: Tracker, Fusion: Fusion, meet: meet, align: align, digest: digest, undigest: undigest, turned: turned, placement: placement };
   root.PDCVision = V;
   if (typeof module !== 'undefined' && module.exports) module.exports = V;
 })(typeof window !== 'undefined' ? window : globalThis);

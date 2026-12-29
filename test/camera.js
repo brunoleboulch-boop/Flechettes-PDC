@@ -48,7 +48,7 @@
     box = document.createElement('div');
     box.className = 'cm-ov'; box.id = 'cm-ov'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Lecture en direct');
     box.innerHTML =
-      '<div class="cm-top"><button type="button" class="cm-btn" id="cm-close">✕ Fermer</button><div class="cm-title">Lecture en direct <small>essai</small></div>' +
+      '<div class="cm-top"><button type="button" class="cm-btn" id="cm-close">✕ Fermer</button><div class="cm-title">Lecture en direct <small>essai</small></div><button type="button" class="cm-btn" id="cm-again">Relancer</button>' +
         '<button type="button" class="cm-btn" id="cm-cal">Recalibrer</button></div>' +
       '<div class="cm-head" id="cm-head"></div>' +
       '<div class="cm-view" id="cm-view"><video id="cm-video" playsinline muted autoplay></video><canvas id="cm-draw"></canvas><div class="cm-tabs" id="cm-tabs" hidden></div><video id="cm-remote" class="cm-remote" playsinline muted autoplay></video></div>' +
@@ -82,6 +82,7 @@
     $('cm-vals').addEventListener('click', function (e) { var b = e.target.closest('[data-val]'); if (b) { chosen = parseInt(b.dataset.val, 10); paint(); } });
     $('cm-head').addEventListener('click', function (e) { var b = e.target.closest('[data-turn]'); if (b && api && api.turn && !darts.length) { api.turn(b.dataset.turn); paint(); } });
     $('cm-cal').addEventListener('click', function () { if (far) { window.PDCDeux.send({ t: 'cal' }); status('Demande envoyée : le deuxième téléphone se recale. Laissez la cible vide.'); } else setMode('calib'); });
+    $('cm-again').addEventListener('click', again);
     $('cm-find').addEventListener('click', function () { byHand = false; eye.aligned = false; find(); });
     $('cm-turn').addEventListener('click', turn);
     $('cm-go').addEventListener('click', go);
@@ -527,13 +528,22 @@
     if (fusion) fusion.reading(i, on, performance.now());
     if (film) window.PDCDeux.send({ t: 'ev', e: 'lecture', on: on });
   }
+  // Bouton « Relancer » : la cible est vide, on repart d'une image neuve sans refaire le calage.
+  function again() {
+    if (mode !== 'play') return;
+    if ((far || duo()) && !film) window.PDCDeux.send({ t: 'relance' });
+    if (far) { status('Relance demandée au deuxième téléphone. Laissez la cible vide.', 'warn'); return; }
+    status('Relance : laissez la cible vide et dégagée.', 'warn');
+    save(); if (!timer && seen.length) loop();
+    seen.forEach(function (e) { if (e === eye) { if (tracker) tracker.restart(); } else if (e.tracker) e.tracker.restart(); });
+  }
   function aim(i) {
     var w = video.videoWidth, h = video.videoHeight, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     for (var j = 0; j < 24; j++) { var p = V.apply(H, 205 * Math.sin(j * Math.PI / 12), -205 * Math.cos(j * Math.PI / 12)); x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
     x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(w, Math.ceil(x1)); y1 = Math.min(h, Math.ceil(y1));
     roi = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-    tracker = new V.Tracker({ H: H, w: w, h: h, zoom: zoom, ask: advice, onEvent: function (t, d) {
-      if (t === 'vide') H = tracker.H;
+    tracker = new V.Tracker({ H: H, w: w, h: h, zoom: zoom, ask: advice, old: eye.old || null, onEvent: function (t, d) {
+      if (t === 'vide') { H = tracker.H; eye.old = tracker.vide; }
       if (fusion) fusion.add(i, t, d, performance.now()); else onEvent(t, d);
     } });
   }
@@ -568,7 +578,8 @@
     } else if (t === 'precise') {   // une caméra de plus a vu la fléchette : la case est affinée
       if (visitClosed || darts.indexOf(d) < 0) return;
       chosen = null; paint(); status('Fléchette ' + (darts.indexOf(d) + 1) + ' précisée : ' + d.l + (d.sure ? '' : ' (à vérifier)'), d.sure ? 'ok' : 'warn');
-    } else if (t === 'retrait') status(darts.length < 3 && !visitClosed ? 'Retrait. S\'il manque une fléchette, enlevez d\'abord les autres et laissez-la une seconde.' : 'Retrait des fléchettes…');
+    } else if (t === 'retrait') status(darts.length < 3 && !visitClosed ? 'Retrait. S\'il manque une fléchette, enlevez d\'abord les autres et laissez-la une seconde.' : 'Retrait des fléchettes… Si la lecture ne repart pas ensuite, touchez « Relancer ».');
+    else if (t === 'reste') status('Il reste une fléchette dans la cible : retirez-la. Si la cible est vide, touchez « Relancer ».', 'warn');
     else if (t === 'vide') {
       if (d.first) { status(quick ? 'Prêt : lancez. S\'il restait des fléchettes dans la cible, retirez-les et touchez « Recalibrer ».' : 'Prêt : lancez.', 'ok'); quick = false; }
       else {
@@ -579,7 +590,7 @@
       if (!visit || !darts.length) keepEmpty();
     } else if (t === 'gene') status('Cible cachée : la lecture reprendra quand elle sera dégagée.');
     else if (t === 'perdu' && d && d.left) { if (seen[d.eye]) seen[d.eye].moved = true; tabs(); status(((seen[d.eye] || {}).err || nameOf(seen[d.eye]) + ' ne reconnaît plus la cible.') + ' La lecture continue avec ' + (d.left > 1 ? 'les autres' : 'l\'autre') + '. Touchez « Recalibrer » entre deux volées.', 'warn'); }
-    else if (t === 'perdu') status('La cible n\'est plus reconnue. Le téléphone a peut-être bougé : touchez « Recalibrer ».', 'err');
+    else if (t === 'perdu') status('La cible n\'est plus reconnue. Touchez « Relancer », ou « Recalibrer » si le téléphone a bougé.', 'err');
   }
   // ---------- Deuxième téléphone ----------
   // Côté caméra : chaque lecture est envoyée à l'écran de la partie, qui décide du reste.
@@ -593,9 +604,10 @@
     } else if (t === 'precise') { m.d = flatDart(d); status('Fléchette précisée : ' + d.l, 'ok'); }
     else if (t === 'vide') { m.first = !!d.first; if (!d.first) past = visit; darts = []; keepEmpty(); status(d.first ? 'Prêt : lancez. Suivez la partie sur l\'autre écran.' : 'Cible vide : lancez.', 'ok'); }
     else if (t === 'retrait') status('Retrait des fléchettes…');
+    else if (t === 'reste') status('Il reste une fléchette dans la cible : retirez-la. Si la cible est vide, touchez « Relancer ».', 'warn');
     else if (t === 'gene') status('Cible cachée : la lecture reprendra quand elle sera dégagée.');
     else if (t === 'perdu' && d.left) { seen[d.eye].moved = true; tabs(); status(nameOf(seen[d.eye]) + ' ne reconnaît plus la cible. La lecture continue.', 'warn'); return; }
-    else if (t === 'perdu') status('La cible n\'est plus reconnue. Le téléphone a peut-être bougé : touchez « Recalibrer ».', 'err');
+    else if (t === 'perdu') status('La cible n\'est plus reconnue. Touchez « Relancer », ou « Recalibrer » si le téléphone a bougé.', 'err');
     window.PDCDeux.send(m); paint();
   }
   function stopFilm() { window.pdcAsk('Arrêter de filmer la partie ? L\'autre appareil continuera seul.', { ok: 'Arrêter', no: 'Continuer' }).then(function (y) { if (y && film) window.PDCDeux.end(); }); }
@@ -610,6 +622,7 @@
         var a = V.align(ringRef, flat()); if (a.sure && a.turn) { H = V.turned(H, a.turn); beginTrack(); draw(); }
       }
       return; }
+    if (m.t === 'relance' && isOpen && stream) again();
     if (m.t === 'cal' && isOpen && stream) { if (mode === 'play') setMode('calib'); quick = true; resume(session, 4); }
     else if (m.t === 'volee' && Array.isArray(m.L) && past) {   // volée validée, avec les corrections : l'essai peut partir au dossier du club, si la case est cochée ici
       var now = darts, v = visit; darts = m.L; visit = past; past = null; try { keepEnd(); } finally { darts = now; visit = v; }
@@ -650,7 +663,7 @@
       var o = m.d && farBy[m.d.id], n = o && farDart(m.d); if (!n || o.fixed) return;
       ['x', 'y', 'n', 'm', 'v', 'l', 'sure', 'cams'].forEach(function (k) { o[k] = n[k]; }); o.alt = o.raw = o.alts = null; d = o;
     } else if (m.e === 'vide') { farCount = 0; farBy = {}; d = { first: !!m.first }; }
-    else if (['retrait', 'gene', 'perdu'].indexOf(m.e) < 0) return;
+    else if (['retrait', 'gene', 'perdu', 'reste'].indexOf(m.e) < 0) return;
     if (isOpen && far) onEvent(m.e, d);
   }
   function farJoin() {   // l'autre téléphone entre dans le croisement, ou en sort ; s'il voit encore des fléchettes, il attend la volée suivante
@@ -774,6 +787,7 @@
     var fin = darts.map(function (d) { return { l: d.l, n: d.n, m: d.m, v: d.v }; }), total = sum();
     var data = { format: 'essai-camera-1', zoom: seen[0] && seen[0] !== eye ? seen[0].zoom : zoom, cameras: Math.max(1, seen.length), vide: ref(v.vide), finales: fin.map(function (d) { return d.l; }),
       lues: v.lues.map(function (q) { return { l: q.l, x: q.x, y: q.y, sure: q.sure, late: q.late, cams: q.cams, alt: q.alt, raw: q.raw, both: q.both, img: ref(q.s) }; }) };
+    try { data.journal = ((seen[0] && seen[0] !== eye ? seen[0].tracker : tracker) || {}).log; } catch (e) {}
     data.corrige = data.finales.join() !== data.lues.map(function (q) { return q.l; }).join();
     c.toBlob(function (b) {
       if (!b) return;
