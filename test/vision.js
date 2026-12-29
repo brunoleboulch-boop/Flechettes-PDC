@@ -689,7 +689,7 @@
   }
   Tracker.prototype.reset = function () {
     this.prev = null; this.mask = null; this.vide = null; this.ref = null; this.busy = null; this.sum = null; this.nsum = 0;
-    this.count = 0; this.known = []; this.light = null; this.phase = 'init'; this.still = 0; this.done = false; this.odd = 0; this.hold = null; this.want = false; this.stuck = 0; this.log = []; this.asking = null;
+    this.count = 0; this.known = []; this.light = null; this.phase = 'init'; this.still = 0; this.done = false; this.odd = 0; this.hold = null; this.want = false; this.stuck = 0; this.log = []; this.asking = null; this.full = this.fullMap = null;
   };
   Tracker.prototype.emit = function (t, d) { if (this.o.onEvent) this.o.onEvent(t, d || {}); };
   Tracker.prototype.moving = function (g) {   // part de la cible qui a bougé depuis l'image précédente
@@ -754,23 +754,58 @@
   function strong(D) { var b = blobs(D), n = 0; b.forEach(function (q) { n += q.n; }); return { list: b, n: n, big: b.length ? b[0].n : 0 }; }
   Tracker.prototype.empty = function (v, g) {   // la cible est libre : nouvelle image de référence
     var H2 = mul([1, 0, -g.ox, 0, 1, -g.oy, 0, 0, 1], mul([g.k, 0, 0, 0, g.k, 0, 0, 0, 1], this.H)), f = refine(g.img, H2, [4, 3, 3]);
+    if (!(f && f.quality > 0.5 && f.resid <= 2)) this.astray(g);
     if (f && f.quality > 0.8 && f.resid <= 1.5) {   // recale les fils si le téléphone a un peu bougé
       this.H = norm(mul(inv([g.k, 0, 0, 0, g.k, 0, 0, 0, 1]), mul([1, 0, g.ox, 0, 1, g.oy, 0, 0, 1], f.H)));
       v = this.view(g);
     }
     this.cam = cameraPose(this.H, this.o.w, this.o.h, this.o.zoom);
-    this.vide = this.ref = v; this.busy = null; this.count = 0; this.known = []; this.phase = 'jeu'; this.odd = 0; this.light = null;
+    this.vide = this.ref = v; this.full = this.fullMap = null; this.busy = null; this.count = 0; this.known = []; this.phase = 'jeu'; this.odd = 0; this.light = null;
+  };
+  // Les fils ne tombent plus sur le calage : le téléphone a été déplacé après le calibrage. On ne le signale que si la cible est bien retrouvée ailleurs
+  // (calage fait à la main dans une mauvaise lumière : rien à redire).
+  Tracker.prototype.astray = function (g) {
+    if (this.o.whole) g = this.o.whole();   // image entière : la cible a pu sortir de la zone lue
+    var b = findBoard(g.img); if (!sure(b)) return false;
+    var H = mul([1 / g.k, 0, 0, 0, 1 / g.k, 0, 0, 0, 1], mul([1, 0, g.ox, 0, 1, g.oy, 0, 0, 1], b.H)), p = apply(mul(inv(this.H), H), 0, 0), gap = Math.sqrt(p[0] * p[0] + p[1] * p[1]);
+    this.note('decale', Math.round(gap)); this.emit('decale', { gap: gap }); return true;
   };
   // Retrait commencé, mais la cible ne ressemble plus tout à fait à l'image de départ (lumière, chiffre déplacé) :
   // si plus rien n'a la forme d'une fléchette pendant 3 s, elle est vide.
   Tracker.prototype.over = function (v, g, now) {
     var E = quiet(diffMap(v, this.vide)), e = strong(E), d = e.big >= 250 && e.n <= 0.16 * NP ? findDart(v, E, this.cam, null) : null;
-    if (e.n > 0.16 * NP || (d && d.score > 30 && d.len > 40)) { this.stuck = 0; return false; }
+    if (e.n > 0.16 * NP || (d && d.score > 30 && d.len > 40 && !this.gone(d))) {
+      this.stuck = 0;
+      // Toutes les fléchettes lues sont parties (ou la volée était complète) et il ne reste qu'une trace qui ne change plus : elle était déjà là au départ.
+      var all = !!this.fullMap && back(this.fullMap, E) >= 0.8;
+      if (e.n > 0.16 * NP || !(all || this.count >= 3)) { this.trace = 0; return false; }
+      if (!this.trace || Math.abs(e.n - this.traceN) > 0.15 * this.traceN) { this.trace = now; this.traceN = e.n; }
+      if (now - this.trace < (all ? 5900 : 7900)) return false;
+      this.trace = 0; this.note('repris', e.n, e.big, 1); this.empty(v, g); this.emit('vide'); return true;
+    }
+    this.trace = 0;
     if (e.big < 45) return false;   // vraiment vide : traité juste après
     if (!this.stuck) this.stuck = now;
     if (now - this.stuck < 2900) return false;
     this.stuck = 0; this.note('repris', e.n, e.big); this.empty(v, g); this.emit('vide'); return true;
   };
+  // Trace qui n'apparaît que pendant le retrait, à un endroit où rien n'avait changé quand les fléchettes étaient plantées :
+  // une fléchette était déjà là quand l'image « cible vide » a été prise, et on vient de l'enlever. Ce n'est pas une fléchette qui reste.
+  Tracker.prototype.gone = function (d) {
+    if (!this.full) return false;
+    var F = this.fullMap || (this.fullMap = quiet(diffMap(this.full, this.vide))), n = 0, k = 0, t, o, i;
+    for (t = 4; t < d.len; t += 2) for (o = -3; o <= 3; o += 1.5) {
+      var x = Math.floor((d.x + d.ax * t - d.ay * o + HALF) * PX), y = Math.floor((d.y + d.ay * t + d.ax * o + HALF) * PX);
+      if (x < 0 || y < 0 || x >= S || y >= S) continue;
+      i = y * S + x; n++; if (F[i] > HI) k++;
+    }
+    return n > 0 && k < 0.2 * n;
+  };
+  // Part des fléchettes déjà lues (F : avant, E : maintenant, par rapport à la cible vide) qui ont disparu. Une fléchette de plus n'en efface presque rien.
+  function back(F, E) {
+    var i, n = 0, k = 0; for (i = 0; i < NP; i++) if (F[i] > HI) { n++; if (E[i] <= HI) k++; }
+    return n > 200 ? k / n : 0;
+  }
   Tracker.prototype.analyse = function (v, g, now) {
     this.at = now;
     if (!this.vide) {
@@ -791,7 +826,7 @@
     if (e.big < 45 && this.ref !== this.vide) { this.empty(v, g); this.emit('vide'); return; }   // plus aucune fléchette
     if (s.n > 0.16 * NP) {   // trop de changements : une personne, ou la caméra a été déplacée
       if (!this.odd) this.odd = now;
-      if (now - this.odd > 6000) { this.odd = 0; this.emit('perdu'); } else this.emit('gene');
+      if (now - this.odd > 6000) { this.odd = 0; if (this.count || !this.astray(g)) this.emit('perdu'); } else this.emit('gene');
       return;
     }
     this.odd = 0;
@@ -801,7 +836,7 @@
       var F = quiet(diffMap(this.ref, this.vide)), a = 0, b = 0;
       s.list.forEach(function (q) { q.px.forEach(function (p) { if (E[p] > HI) a++; if (F[p] > HI) b++; }); });
       swap = b / Math.max(1, a);
-      if (b > 1.5 * a) { this.ref = v; if (this.phase !== 'retrait') { this.phase = 'retrait'; this.emit('retrait'); } this.late(v, E); return; }
+      if (b > 1.5 * a || back(F, E) > 0.6) { if (this.phase !== 'retrait') { this.full = this.ref; this.fullMap = F; this.trace = 0; } this.ref = v; if (this.phase !== 'retrait') { this.phase = 'retrait'; this.emit('retrait'); } this.late(v, E); return; }
     }
     if (this.phase === 'retrait') { this.ref = v; this.late(v, E); return; }
     if (this.busy === null && this.count) { var f = diffMap(this.ref, this.vide); this.busy = f.map(function (q) { return q > HI ? 1 : 0; }); }
@@ -893,7 +928,7 @@
   Tracker.prototype.late = function (v, E) {
     if (this.count >= 3) return;
     var d = findDart(v, E, this.cam, null);
-    if (!d || d.score < 30 || d.len < 45 || Math.abs(d.cs) < 0.85) return;
+    if (!d || d.score < 30 || d.len < 45 || Math.abs(d.cs) < 0.85 || this.gone(d)) return;
     var same = this.known.some(function (q) {   // déjà lue : même pointe, ou même axe
       var x = d.x - q.x, y = d.y - q.y;
       return Math.sqrt(x * x + y * y) < 5 || (Math.abs(y * q.ax - x * q.ay) < 4 && d.ax * q.ax + d.ay * q.ay > 0.97);
@@ -1010,7 +1045,7 @@
     if (!g.out && n < need && this.eye.some(function (e, i) { return held(e, now) && !g.L.some(function (q) { return q.eye === i; }); })) return;
     if (!g.out && n === 1 && this.live() === 2) {   // deux caméras, une seule fléchette, deux endroits différents : on garde la lecture la plus nette, à vérifier
       var o = this.groups.filter(function (q) { return q !== g && !q.out && !q.dead && q.L.length === 1 && q.L[0].eye !== g.L[0].eye && !q.late && !g.late; })[0];
-      if (o) { if (o.L[0].sure && !g.L[0].sure) { var z = g; g = o; o = z; } o.dead = o.done = true; g.other = [o.L[0].x, o.L[0].y]; }
+      if (o) { g.clash = o.clash = true; if (o.L[0].sure && !g.L[0].sure) { var z = g; g = o; o = z; } o.dead = o.done = true; g.other = [o.L[0].x, o.L[0].y]; }
     }
     if (!g.out && n < 2 && this.live() > 2) { g.dead = true; return; }   // vue par une seule caméra sur trois : une ombre ou un reflet
     var m = n > 1 ? meet(g.L) : g.L[0];
@@ -1028,6 +1063,9 @@
     d.x = m.x; d.y = m.y; d.n = s.n; d.m = s.m; d.v = s.v; d.l = s.l; d.cams = n; d.late = !!g.late;
     d.sure = agree && !m.moved && wireDistance(m.x, m.y) > 1.2 && (n !== 2 || same[0] === s.l || same[1] === s.l); d.alt = null; d.raw = null; d.alts = null;
     if (n === 1) { d.alt = g.other || g.L[0].alt || null; d.raw = g.L[0].raw || null; if (this.live() === 1) d.sure = !!g.L[0].sure; }   // seule caméra encore en service : son propre avis compte
+    d.yeux = g.L.map(function (q) { return [q.eye, +q.x.toFixed(1), +q.y.toFixed(1)]; });   // lecture de chaque caméra, gardée avec les essais
+    if (n > 1) this.clash = 0;
+    else if (g.clash && !g.told) { g.told = true; this.clash = (this.clash || 0) + 1; if (this.clash === 2) this.emit('desaccord', {}); }
     if (!g.out) { g.out = d; this.count++; this.emit('dart', d); } else if (!d.fixed && was !== d.l) this.emit('precise', d);
   };
   Fusion.prototype.tick = function (now) {
@@ -1042,6 +1080,15 @@
     this.emit('vide', {});
   };
 
+  // Cible trouvée pour de bon. Une cible coupée par le bord de l'image a moins de points, mais ils tombent juste.
+  function sure(b) { return !!b && ((b.quality > 0.75 && b.resid <= 1.6) || (b.quality > 0.6 && b.resid <= 0.8)); }
+  // Nouveau calage : le 20 est remis du côté où il était dans l'image avec l'ancien, même si la cible s'y trouve ailleurs.
+  function keepTop(H, old) {
+    var dir = function (M) { var o = apply(M, 0, 0), t = apply(M, 0, -100); return Math.atan2(t[1] - o[1], t[0] - o[0]); }, a = dir(old), best = H, gap = 9, k;
+    for (k = 0; k < 10; k++) { var T = turned(H, 2 * k), d = dir(T) - a; d = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); if (d < gap) { gap = d; best = T; } }
+    return best;
+  }
+
   // Conseils de placement tirés du calibrage. angle : 0° = pile en face de la cible.
   function placement(H, w, h, zoom) {
     var c = cameraPose(H, w, h, zoom), a = apply(H, -170, 0), b = apply(H, 170, 0), t = apply(H, 0, -170), u = apply(H, 0, 170);
@@ -1050,7 +1097,7 @@
   }
 
   var V = { ORDER: ORDER, R: R, SEG: SEG, scoreAt: scoreAt, wireDistance: wireDistance, neighbours: neighbours, apply: apply, inv: inv, mul: mul, norm: norm, fromPoints: fromPoints, findBoard: findBoard, refine: refine,
-    S: S, PX: PX, HALF: HALF, warp: warp, fit: fit, quiet: quiet, cameraPose: cameraPose, tailShift: tailShift, diffMap: diffMap, blobs: blobs, findDart: findDart, Tracker: Tracker, Fusion: Fusion, meet: meet, align: align, digest: digest, undigest: undigest, turned: turned, placement: placement };
+    S: S, PX: PX, HALF: HALF, warp: warp, fit: fit, quiet: quiet, cameraPose: cameraPose, tailShift: tailShift, diffMap: diffMap, blobs: blobs, findDart: findDart, Tracker: Tracker, Fusion: Fusion, meet: meet, align: align, digest: digest, undigest: undigest, turned: turned, sure: sure, keepTop: keepTop, placement: placement };
   root.PDCVision = V;
   if (typeof module !== 'undefined' && module.exports) module.exports = V;
 })(typeof window !== 'undefined' ? window : globalThis);
