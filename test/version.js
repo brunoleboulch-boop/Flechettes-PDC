@@ -2,7 +2,7 @@
    À CHAQUE MISE EN LIGNE d'un changement dans test/ : ajouter 1 au numéro ci-dessous, et rien d'autre.
    sw.js le lit aussi (nom du cache), et la page le compare à celui publié pour se mettre à jour.
    Ce fichier est gardé sur le téléphone comme vision.js ou camera.js : le numéro affiché est donc celui du code chargé. */
-self.PDC_VERSION = '45';
+self.PDC_VERSION = '46';
 
 if (self.document) (function () {
   var meta = document.querySelector('meta[name="pdc-build"]');

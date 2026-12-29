@@ -796,9 +796,11 @@
     }
     this.odd = 0;
     // Fléchette enlevée ou ajoutée ? On compare la zone changée à la cible vide, avant et après.
+    var swap = 0;   // part de la zone changée qui était déjà occupée par une fléchette
     if (this.count) {
       var F = quiet(diffMap(this.ref, this.vide)), a = 0, b = 0;
       s.list.forEach(function (q) { q.px.forEach(function (p) { if (E[p] > HI) a++; if (F[p] > HI) b++; }); });
+      swap = b / Math.max(1, a);
       if (b > 1.5 * a) { this.ref = v; if (this.phase !== 'retrait') { this.phase = 'retrait'; this.emit('retrait'); } this.late(v, E); return; }
     }
     if (this.phase === 'retrait') { this.ref = v; this.late(v, E); return; }
@@ -810,6 +812,9 @@
       if (d && s.big >= 100 && this.asking !== old) { this.asking = this.ref; this.doubt(d, v, old); }
       return;
     }
+    // La dernière fléchette vibrait encore quand elle a été lue : elle a quitté sa première place pour une autre toute proche, ce n'est pas un nouveau lancer.
+    var last = this.known[this.known.length - 1];
+    if (last && swap > 0.65 && away(last, d) < 10 && Math.abs((d.x - last.x) * d.ay - (d.y - last.y) * d.ax) < 4) { this.ref = v; this.busy = null; this.note('vibre'); return; }
     if (d.elbow) this.light = d.elbow;
     var before = this.ref;
     this.ref = v;
