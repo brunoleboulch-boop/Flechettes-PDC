@@ -267,6 +267,36 @@
             }
           }
         },
+        "relais": {
+          "$cote": {
+            ".write": "$cle.matches(/^prive-[a-z0-9]{20}$/)",
+            ".validate": "($cote === '0' || $cote === '1') && newData.hasChildren(['x', 't'])",
+            "x": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20000"
+            },
+            "t": {
+              ".validate": "newData.val() === now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "image": {
+          "$cote": {
+            ".write": "$cle.matches(/^prive-[a-z0-9]{20}$/)",
+            ".validate": "($cote === '0' || $cote === '1') && newData.hasChildren(['x', 't'])",
+            "x": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 150000"
+            },
+            "t": {
+              ".validate": "newData.val() === now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
         "$other": {
           ".validate": false
         }
