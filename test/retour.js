@@ -13,7 +13,7 @@
   function click(s) { var b = seen(s); if (b) b.click(); return !!b; }
   function live() { return document.body.classList.contains('live-match'); }
   function cam() { return window.PDCCamera && window.PDCCamera.isOpen(); }
-  var OVER = ['#pt-ov.show', '#pt-panel.show', '.ol-ov.show', '#snd-modal.open'];   // fenêtres posées par-dessus la page
+  var OVER = ['#pt-ov.show', '#pt-panel.show', '.ol-ov.show', '#snd-modal.open', '#qr-modal.open'];   // fenêtres posées par-dessus la page
   var STEP = {   // boutons « Retour » propres à chaque page, du plus profond au moins profond
     drill: '#view-drill [data-act="opts-back"], #view-drill [data-act="leave"], #view-drill [data-act="screen-solo"], #view-drill [data-act="screen-hub"]',
     records: '#view-records .rec-back',
@@ -38,6 +38,7 @@
     if ($('#pt-panel.show')) { $('#pt-close').click(); return; }
     if (click('.ol-ov.show [data-a="close"]')) return;
     if ($('#snd-modal.open')) { $('#snd-close').click(); return; }
+    if ($('#qr-modal.open')) { $('#qr-close').click(); return; }
     if (v === 'home') return;
     if (live()) { nav.show('home'); toast('Partie gardée : tu peux la reprendre depuis l\'accueil'); return; }
     if (v === 'training') { leaveTraining(); return; }
