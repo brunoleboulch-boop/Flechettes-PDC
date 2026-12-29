@@ -540,12 +540,16 @@
     var st = api && api.state ? api.state() : null, c = st && st.choices && darts.length ? st.choices(darts) : null;
     return c || { list: [], ask: false };
   }
-  function validate(fromTakeout) {
+  function askZero() {   // si une fléchette ou une autre volée arrive pendant la question, elle ne compte plus
+    var a = api, l = last, s = session;
+    pdcAsk('Compter 0 pour cette volée ? Aucune fléchette n\'a été lue.', { ok: 'Compter 0' }).then(function (oui) { if (oui && isOpen && api === a && last === l && session === s && !darts.length) validate(false, true); });
+  }
+  function validate(fromTakeout, sure0) {
     var st = api && api.state ? api.state() : null, v = totalFor(st), c = choices();
     if (st && st.choices) v = chosen != null ? chosen : (c.list.length ? c.list[0].v : 0);
     var res = st && st.live ? st.live(darts) : null;
     if (st && st.wait) return;
-    if (api && !darts.length && !fromTakeout && !confirm('Aucune fléchette lue. Compter 0 pour cette volée ?')) return;
+    if (api && !darts.length && !fromTakeout && !sure0) { askZero(); return; }
     if (api) {
       var done = api.submit(v, darts.slice());
       if (done !== true) { status(done || 'Ce total ne peut pas être enregistré. Corrigez la volée ou passez en saisie classique.', 'err'); return; }
@@ -654,8 +658,7 @@
     }, function () { status('Le fichier n\'a pas pu être créé.', 'err'); });
   }
   function keepClear() {
-    if (!confirm('Effacer les anciennes volées gardées sur ce téléphone ?')) return;
-    kStore('readwrite', function (s) { return s.clear(); }).then(keepShow, keepShow);
+    pdcAsk('Effacer les anciennes volées gardées sur ce téléphone ?', { ok: 'Effacer', danger: true }).then(function (oui) { if (oui) kStore('readwrite', function (s) { return s.clear(); }).then(keepShow, keepShow); });
   }
 
   function paint() {
