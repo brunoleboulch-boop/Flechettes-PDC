@@ -495,7 +495,53 @@
     return { at: top[0], alt: alt ? alt[0] : null };
   }
   // Cherche l'axe d'une fléchette dans la carte D et renvoie la pointe (mm). busy : pixels occupés par les fléchettes précédentes.
-  function findDart(cur, D, cam, busy) {
+  // Lumière rasante : l'ombre d'une fléchette est une droite qui part de sa pointe, souvent dans une autre direction que le fût.
+  // La carte des changements dessine alors un coude, et la pointe est au coude. Réglé sur les photos du club (28/12/2026, soleil de côté).
+  function elbow(cur, D, ax, ay, off, tip, tail, light) {   // light : direction des ombres déjà mesurée, ou null
+    var g = D.gain, ref = D.ref, best = null, T, a, r, k;
+    var idx = function (x, y) {   // -1 : hors cadre, ou case trop sombre pour qu'une ombre s'y voie
+      var X = Math.round((x + HALF) * PX - 0.5), Y = Math.round((y + HALF) * PX - 0.5); if (X < 13 || Y < 13 || X >= S - 13 || Y >= S - 13) return -1;
+      var j = 3 * (Y * S + X); return Math.max(ref[j], ref[j + 1], ref[j + 2]) < 90 ? -1 : j / 3;
+    };
+    var val = function (x, y) { var i = idx(x, y); return i < 0 ? -1 : Math.min(60, D[i]); };
+    var along = function (t0, t1) {
+      var c = 0, n = 0; for (var t = t0; t < t1; t += 0.7) { var q = val(t * ax - off * ay, t * ay + off * ax); if (q >= 0) { n++; if (q > 20) c++; } }
+      return n > 5 ? c / n : null;
+    };
+    for (T = tip - 12; T < Math.min(tip + 45, tail - 30); T += 0.75) {
+      var before = along(T - 13, T - 2.5), after = along(T + 1.5, T + 14); if (before > 0.65 || (after !== null && after < 0.6)) continue;
+      var px = T * ax - off * ay, py = T * ay + off * ax;
+      for (a = 0; a < 180; a++) {
+        var ux = Math.cos(a * Math.PI / 90), uy = Math.sin(a * Math.PI / 90); if (Math.abs(ux * ay - uy * ax) < 0.34) continue;   // presque dans l'axe : voir unshade
+        var sum = 0, n = 0, hit = 0, sh = 0;
+        for (r = 3; r < 50; r += 0.75) {
+          var x = px + r * ux, y = py + r * uy, i = idx(x, y); if (i < 0) continue;
+          var w = 3 + 0.06 * r, l = val(x - w * uy, y + w * ux), m = val(x + w * uy, y - w * ux), c = Math.min(60, D[i]), e = Math.max(l, m, 0);
+          n++; sum += c - e; if (c > LO && c > e + 4) hit++; if (c > LO && shade(cur, ref, g, i) > 0) sh++;
+        }
+        var hint = light && light[0] * ux + light[1] * uy > 0.975;   // même lumière que pour la fléchette précédente : on demande moins de preuves
+        if (n < (hint ? 10 : 16) || hit < (hint ? 0.4 : 0.8) * n || (!hint && sh < 0.4 * n)) continue;
+        var sc = (hint ? 1.6 : 1) * sum / (n + 12) - 14 * (before || 0) ;
+        if (!best || sc > best.sc) best = { sc: sc, t: T, x: ux, y: uy, hit: hit / n, n: n, sh: sh / n, bef: before, aft: after };
+      }
+    }
+    if (!best || best.sc <= 24) return null;
+    // Droite ajustée au milieu de l'ombre, puis croisée avec l'axe du fût.
+    var bx = best.t * ax - off * ay, by = best.t * ay + off * ax, m0 = 0, m1 = 0;
+    for (k = 0; k < 4; k++) {
+      var s0 = 0, s1 = 0, s2 = 0, q0 = 0, q1 = 0;
+      for (r = 3; r < 50; r += 0.75) for (var o = -3; o <= 3; o += 0.5) {
+        var O = o + m0 + m1 * r, j = idx(bx + r * best.x - O * best.y, by + r * best.y + O * best.x); if (j < 0 || D[j] <= LO) continue;
+        var u = Math.min(40, D[j]) / (1 + o * o / 2); s0 += u; s1 += u * r; s2 += u * r * r; q0 += u * O; q1 += u * O * r;
+      }
+      var de = s0 * s2 - s1 * s1; if (de < 1) return null;
+      m1 = (s0 * q1 - s1 * q0) / de; m0 = (q0 - m1 * s1) / s0;
+    }
+    var dx = best.x - m1 * best.y, dy = best.y + m1 * best.x, cr = ax * dy - ay * dx, move = (-m0 * best.y * dy - m0 * best.x * dx) / (cr || 1);
+    if (Math.abs(cr) > 0.3 && Math.abs(move) < 9) best.t += move;
+    return best;
+  }
+  function findDart(cur, D, cam, busy, light) {
     var g = D.gain, ref = D.ref, i, k, P = [], cx = 0, cy = 0, sw = 0;
     for (i = 0; i < NP; i++) {
       if (D[i] <= LO ) continue;
@@ -578,11 +624,12 @@
     }
     var tail = Math.max(tip + 30, best.dir > 0 ? best.t1 : -best.t0);
     tip = extend(cur, ref, g, ax, ay, off, tip);
-    var un = unshade(cur, D, ax, ay, off, tip, tail, cam), alt = null, raw = un.at > 5 ? [ax * tip - ay * off, ay * tip + ax * off] : null;
+    var el = elbow(cur, D, ax, ay, off, tip, tail, light);
+    var un = el ? { at: el.t - tip, alt: null } : unshade(cur, D, ax, ay, off, tip, tail, cam), alt = null, raw = !el && un.at > 5 ? [ax * tip - ay * off, ay * tip + ax * off] : null;
     if (un.alt !== null) alt = [ax * (tip + un.alt) - ay * off, ay * (tip + un.alt) + ax * off];
     tip += un.at;
     var X = ax * tip - ay * off, Y = ay * tip + ax * off;
-    return { x: X, y: Y, alt: alt, raw: raw, ax: ax, ay: ay, len: tail - tip, score: best.s, cs: best.cs, sl: best.sl };
+    return { x: X, y: Y, alt: alt, raw: raw, ax: ax, ay: ay, len: tail - tip, elbow: el ? [el.x, el.y] : null, score: best.s, cs: best.cs, sl: best.sl };
   }
   // ---------- Suivi d'une partie ----------
   // o : { H (cible -> image vidéo), w, h (taille de la vidéo), zoom, onEvent(type, données) }
@@ -594,7 +641,7 @@
   }
   Tracker.prototype.reset = function () {
     this.prev = null; this.mask = null; this.vide = null; this.ref = null; this.busy = null; this.sum = null; this.nsum = 0;
-    this.count = 0; this.known = []; this.phase = 'init'; this.still = 0; this.done = false; this.odd = 0;
+    this.count = 0; this.known = []; this.light = null; this.phase = 'init'; this.still = 0; this.done = false; this.odd = 0;
   };
   Tracker.prototype.emit = function (t, d) { if (this.o.onEvent) this.o.onEvent(t, d || {}); };
   Tracker.prototype.moving = function (g) {   // part de la cible qui a bougé depuis l'image précédente
@@ -640,7 +687,7 @@
       v = this.view(g);
     }
     this.cam = cameraPose(this.H, this.o.w, this.o.h, this.o.zoom);
-    this.vide = this.ref = v; this.busy = null; this.count = 0; this.known = []; this.phase = 'jeu'; this.odd = 0;
+    this.vide = this.ref = v; this.busy = null; this.count = 0; this.known = []; this.phase = 'jeu'; this.odd = 0; this.light = null;
   };
   Tracker.prototype.analyse = function (v, g, now) {
     if (!this.vide) { this.empty(v, g); this.emit('vide', { first: true }); return; }
@@ -662,14 +709,15 @@
     }
     if (this.phase === 'retrait') { this.ref = v; this.late(v, E); return; }
     if (this.busy === null && this.count) { var f = diffMap(this.ref, this.vide); this.busy = f.map(function (q) { return q > HI ? 1 : 0; }); }
-    var d = findDart(v, D, this.cam, this.busy);
+    var d = findDart(v, D, this.cam, this.busy, this.light);
     if (!d || d.score < 18) { if (s.big < 400) this.ref = v; return; }   // petite tache : reflet ou ombre, on l'intègre
+    if (d.elbow) this.light = d.elbow;
     this.ref = v;
     var found = [d];
     // Deux fléchettes lancées coup sur coup : on efface la première de la carte et on cherche la seconde.
     erase(D, d);
     if (strong(D).big > 220) {
-      var d2 = findDart(v, D, this.cam, this.busy);
+      var d2 = findDart(v, D, this.cam, this.busy, this.light);
       // Vues d'une même caméra, deux fléchettes sont presque parallèles : un second trait de travers est une ombre ou une ailette.
       if (d2 && d2.score > 50 && d2.score > 0.45 * d.score && d2.len > 45 && Math.abs(d2.cs) > 0.85 && Math.abs(d2.ax * d.ay - d2.ay * d.ax) < 0.3) found.push(d2);
     }
