@@ -8,6 +8,7 @@ const CACHE_VERSION = 'pdc-test-V' + self.PDC_VERSION;
 
 // Modèle entraîné (7 Mo) : gardé d'une version à l'autre. Un nouveau modèle porte un nouveau nom de fichier.
 const CACHE_MODELE = 'pdc-modele-test-1';
+// Les annonces de Julie (voix/, lues par voix.js) suivent la même règle, dans le même cache.
 
 const PRECACHE = [
   './',
@@ -16,6 +17,7 @@ const PRECACHE = [
   './config.js',
   './version.js',
   './graphiques.js',
+  './voix.js',
   './vision.js',
   './modele.js',
   './modele-calcul.js',
@@ -66,7 +68,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (req.cache === 'no-store') return;   // la page demande le numéro publié : jamais la copie du téléphone
-  if (url.pathname.includes('/test/modele/')) {
+  if (url.pathname.includes('/test/modele/') || url.pathname.includes('/test/voix/')) {
     event.respondWith(caches.open(CACHE_MODELE).then(async (cache) => {
       const cached = await cache.match(req, { ignoreSearch: true });
       if (cached) return cached;

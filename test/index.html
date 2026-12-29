@@ -22,6 +22,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
 </script>
 <script src="config.js"></script>
 <script src="graphiques.js"></script>
+<script src="voix.js"></script>
 <link rel="icon" type="image/png" sizes="48x48" href="icons/test-cible-favicon-48.png">
 <link rel="apple-touch-icon" href="icons/test-cible-apple-180.png">
 <script>
@@ -840,7 +841,7 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
       <label class="snd-l" for="snd-vol">Volume des applaudissements</label>
       <input type="range" id="snd-vol" min="20" max="100" step="10">
       <div class="snd-row"><button type="button" class="tool-btn" id="snd-test-clap">Tester les applaudissements</button></div>
-      <p class="hint" style="text-align:left;margin:8px 0 0;">Les voix disponibles dépendent de ton téléphone. Pense à monter le volume et à désactiver le mode silencieux.</p>
+      <p class="hint" style="text-align:left;margin:8px 0 0;">Julie est une voix créée par ordinateur (Supertonic 3). Les prénoms sont dits par la voix du téléphone. Les autres voix dépendent de ton téléphone. Pense à monter le volume et à désactiver le mode silencieux.</p>
     </section></div>
   </div>
 
@@ -4324,6 +4325,7 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
     function muted() { return lsGet(KEY) === '1'; }
     function setMuted(m) {
       lsSet(KEY, m ? '1' : '0');
+      if (m && window.PDCVoix) window.PDCVoix.stop();
       if (m && window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch(e) {} }
     }
     function allVoices() { try { return window.speechSynthesis ? window.speechSynthesis.getVoices() : []; } catch(e) { return []; } }
@@ -4344,8 +4346,15 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
       if (id) for (i = 0; i < vs.length; i++) if (vs[i].voiceURI === id || vs[i].name === id) return vs[i];
       return vs[0] || null;
     }
+    // COPIE DE TEST : annonce dite par Julie (voix.js) ; la voix du téléphone prend le relais pour les prénoms, ou si Julie n'est pas disponible
     function speak(text, force) {
-      if ((!force && muted()) || !window.speechSynthesis || !text) return;
+      if ((!force && muted()) || !text) return;
+      if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch(e) {} }
+      if (window.PDCVoix && window.PDCVoix.say(text, function(t){ if (force || !muted()) phone(t); })) return;
+      phone(text);
+    }
+    function phone(text) {
+      if (!window.speechSynthesis) return;
       try {
         var u = new SpeechSynthesisUtterance(text);
         u.lang = 'fr-FR'; u.rate = 1.0; u.pitch = 1.0; u.volume = 1;
@@ -4357,18 +4366,24 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
     // COPIE DE TEST : terme anglais (« bust ») dit par une voix anglaise, britannique d'abord, sur le téléphone avant en ligne.
     // Sans voix anglaise, ou si elle échoue, la voix française habituelle lit une écriture proche du son anglais.
     function speakEn(text, approx) {
-      if (muted() || !window.speechSynthesis) return;
+      if (muted()) return;
+      if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch(e) {} }
+      if (window.PDCVoix && window.PDCVoix.say(text, function(t){ if (!muted()) phoneEn(t, approx); })) return;
+      phoneEn(text, approx);
+    }
+    function phoneEn(text, approx) {
+      if (!window.speechSynthesis) return;
       var vs = allVoices().filter(function(v){ return /^en/i.test(v.lang) && (v.localService || navigator.onLine !== false); });
       function rank(v) { return (v.localService ? 0 : 2) + (/^en[-_]GB/i.test(v.lang) ? 0 : 1); }
       vs.sort(function(a, b){ return rank(a) - rank(b); });
-      if (!vs.length) { speak(approx); return; }
+      if (!vs.length) { phone(approx); return; }
       try {
         var u = new SpeechSynthesisUtterance(text);
         u.voice = vs[0]; u.lang = vs[0].lang; u.rate = 1.0; u.pitch = 1.0; u.volume = 1;
-        u.onerror = function(e){ if (!/^(interrupted|canceled|not-allowed)$/.test(e.error)) speak(approx); };
+        u.onerror = function(e){ if (!/^(interrupted|canceled|not-allowed)$/.test(e.error)) phone(approx); };
         window.speechSynthesis.cancel();
         window.speechSynthesis.speak(u);
-      } catch(e) { speak(approx); }
+      } catch(e) { phone(approx); }
     }
     function volume() { var v = parseFloat(lsGet(AKEY)); return (v >= 0.2 && v <= 1) ? v : 1; }
     function setVolume(v) { lsSet(AKEY, String(v)); }
@@ -4445,22 +4460,23 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
     var sel = document.getElementById('snd-voice'), vol = document.getElementById('snd-vol'), on = document.getElementById('snd-on');
     if (!sel) return;
     function fill() {
-      var vs = Sound.voices(), cur = Sound.getVoiceId(), h = '';
-      if (!vs.length) { sel.innerHTML = '<option value="">Voix par défaut du téléphone</option>'; return; }
+      var vs = Sound.voices(), cur = Sound.getVoiceId(), julie = window.PDCVoix && window.PDCVoix.on();
+      var h = '<option value="julie"' + (julie ? ' selected' : '') + '>Julie (voix de l\'application)</option>';
+      if (!vs.length) { sel.innerHTML = h + '<option value=""' + (julie ? '' : ' selected') + '>Voix par défaut du téléphone</option>'; return; }
       vs.forEach(function(v, i){
         var id = v.voiceURI || v.name;
-        h += '<option value="' + escapeHtml(id) + '"' + ((cur ? (cur === id || cur === v.name) : i === 0) ? ' selected' : '') + '>' + escapeHtml(v.name + ' (' + v.lang + ')') + '</option>';
+        h += '<option value="' + escapeHtml(id) + '"' + (!julie && (cur ? (cur === id || cur === v.name) : i === 0) ? ' selected' : '') + '>' + escapeHtml(v.name + ' (' + v.lang + ')') + '</option>';
       });
       sel.innerHTML = h;
     }
     fill();
     if (window.speechSynthesis) { try { window.speechSynthesis.addEventListener('voiceschanged', fill); } catch(e) { window.speechSynthesis.onvoiceschanged = fill; } }
-    sel.addEventListener('change', function(){ Sound.setVoiceId(sel.value); Sound.speak('Cent quatre-vingts !', true); });
+    sel.addEventListener('change', function(){ var j = sel.value === 'julie'; if (window.PDCVoix) window.PDCVoix.setOn(j); if (!j) Sound.setVoiceId(sel.value); Sound.speak('Cent quatre-vingts !', true); });
     vol.value = Math.round(Sound.volume() * 100);
     vol.addEventListener('change', function(){ Sound.setVolume(Math.max(0.2, Math.min(1, vol.value / 100))); Sound.crowd(true); });
     on.checked = !Sound.muted();
     on.addEventListener('change', function(){ Sound.setMuted(!on.checked); });
-    document.getElementById('snd-test-voice').addEventListener('click', function(){ Sound.speak('Bruno, cent quarante. Il reste trois cent soixante et un.', true); });
+    document.getElementById('snd-test-voice').addEventListener('click', function(){ Sound.speak('140. Il reste 121', true); });
     var modal = document.getElementById('snd-modal');
     document.getElementById('home-sound').addEventListener('click', function(){ on.checked = !Sound.muted(); modal.classList.add('open'); });
     document.getElementById('snd-close').addEventListener('click', function(){ modal.classList.remove('open'); });
@@ -4927,7 +4943,7 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
     }
     function teardown(wipe) {
       if (wipe) clear();
-      try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch(e) {}
+      try { if (window.PDCVoix) window.PDCVoix.stop(); if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch(e) {}
       if (kdBound) { document.removeEventListener('keydown', kdBound); kdBound = null; }
       if (box) box.innerHTML = '';
       M = null; box = null; cbs = null; typed = ''; edit = null;
