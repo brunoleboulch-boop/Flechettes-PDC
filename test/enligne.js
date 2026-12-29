@@ -18,10 +18,17 @@
   function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML.replace(/"/g, '&quot;'); }
   function toast(t) { try { window.PDCToast(t); } catch (e) {} }
   function rnd(n) { var a = new Uint8Array(n), o = ''; crypto.getRandomValues(a); for (var i = 0; i < n; i++) o += ABC[a[i] % ABC.length]; return o; }
+  function newCode() { var c; do c = rnd(6); while (!/[2-9]/.test(c)); return c; }   // toujours un chiffre : le code se reconnaît ainsi dans un message
   function P() { return window.PDCPlay.online; }
   function name() { return cleanName(ls(K_NAME)); }
   function cleanName(s) { return String(s || '').replace(/\s+/g, ' ').trim().slice(0, 14); }
-  function cleanCode(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); }
+  // Trouve un code de partie dans un texte collé : lien d'invitation, message entier ou code seul.
+  function findCode(s) {
+    s = String(s || '');
+    var m = /[#&]partie=([A-Za-z0-9]{6})(?![A-Za-z0-9])/.exec(s) || /(?:^|[^A-Za-z0-9])(?=[A-HJKMNP-Z]*[2-9])([A-HJKMNP-Z2-9]{6})(?![A-Za-z0-9])/.exec(s);
+    return m ? m[1].toUpperCase() : '';
+  }
+  function cleanCode(s) { return findCode(s) || String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); }
   function opts() {
     var o = ls(K_OPTS) || {};
     return { game: [301, 501, 701].indexOf(o.game) < 0 ? 501 : o.game, dbl: o.dbl !== false, legs: [1, 3, 5, 7].indexOf(o.legs) < 0 ? 3 : o.legs };
@@ -62,7 +69,7 @@
     if (t === 'unavailable-id') {
       if (S.names) { say('Reprise de la partie…'); again(5000, true); }        // l'ancienne connexion met un moment à expirer
       else if (S.key) { leave(); hide(); toast('La partie n\'a pas pu s\'ouvrir. Relancez le défi.'); }
-      else { S.code = rnd(6); draw(); openPeer(); }
+      else { S.code = newCode(); draw(); openPeer(); }
     } else if (t === 'peer-unavailable') {
       if (S.names || S.wasIn) { say('Votre adversaire n\'est pas connecté. Nouvel essai…', true); again(4000); }
       else { say('Aucune partie ouverte avec le code ' + S.code + '. Vérifiez le code et que votre adversaire a gardé l\'écran ouvert.', true); again(6000); }
@@ -214,7 +221,7 @@
     document.body.classList.remove('net-on'); note(); salon();
   }
   function openGame(host, code, key) {
-    S = { key: key || '', code: host ? rnd(6) : code, host: host, token: '', names: null, opts: opts(), g: 0, fin: false, last: null };
+    S = { key: key || '', code: host ? newCode() : code, host: host, token: '', names: null, opts: opts(), g: 0, fin: false, last: null };
     document.body.classList.add('net-on'); gone = false; tries = 0; msg = 'Connexion…'; msgErr = false;
     view = 'wait'; draw(); startCam(); openPeer(); wake();
   }
@@ -308,20 +315,30 @@
     ov = document.createElement('div'); ov.className = 'ol-ov'; ov.id = 'ol-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Jouer en ligne');
     document.body.appendChild(ov);
     ov.addEventListener('click', onClick);
-    ov.addEventListener('input', function (e) { if (e.target.id === 'ol-name') lset(K_NAME, e.target.value); });
+    ov.addEventListener('input', function (e) { if (e.target.id === 'ol-name') lset(K_NAME, e.target.value); else if (e.target.id === 'ol-codein') { var c = findCode(e.target.value); if (c && e.target.value !== c) e.target.value = c; } });
     ov.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'ol-codein') join(); });
   }
   function show() { build(); ov.classList.add('show'); draw(); }
   function hide() { if (ov) ov.classList.remove('show'); }
   function link() { return location.href.split(/[?#]/)[0] + '#partie=' + S.code; }
   function tiles(k, list, cur, cls) { return '<div class="opt-grid ' + cls + '">' + list.map(function (q) { return '<button type="button" class="opt' + (cur === q[0] ? ' on' : '') + '" data-o="' + k + '" data-v="' + q[0] + '"><b>' + q[1] + '</b><span>' + q[2] + '</span></button>'; }).join('') + '</div>'; }
+  function copy(t, done) {
+    var no = function () { toast('Copie impossible sur ce téléphone'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { toast(done); }, no); else no();
+  }
+  function inviteHtml() {
+    return '<div class="pg-label">Code de la partie</div><button type="button" class="ol-code" data-a="copycode" aria-label="Copier le code ' + S.code.split('').join(' ') + '">' + S.code + '<small>Toucher pour copier</small></button>' +
+      '<button type="button" class="pg-go" style="margin-top:0" data-a="share">Envoyer l\'invitation</button><div class="ol-two"><button type="button" class="tool-btn" data-a="copylink">Copier le lien</button>' +
+      (window.PDCSalon && window.PDCSalon.ready() ? '<button type="button" class="tool-btn" data-a="tosalon"' + (S.posted ? ' disabled' : '') + '>' + (S.posted ? '✓ Proposée au salon' : 'Proposer au salon') + '</button>' : '') + '</div>';
+  }
   function draw() {
     if (!ov || !ov.classList.contains('show')) return;
     var h = '<button type="button" class="tool-btn ol-close" data-a="close">✕ Fermer</button><div class="pg-eyebrow">Essai</div><h2 class="pg-title">Jouer en ligne</h2>', o = opts();
     if (view === 'wait' && S) {
-      if (S.host) h += '<div class="pg-label">Code de la partie</div><div class="ol-code">' + S.code + '</div><button type="button" class="pg-go" style="margin-top:0" data-a="share">Envoyer l\'invitation</button>';
+      if (S.host && !S.vs) h += inviteHtml();
       if (asking) h += '<div class="ol-stat ask" id="ol-stat"><b>' + esc(asking.name) + '</b> veut jouer avec vous.' + (camOn ? ' Votre caméra lui sera montrée.' : '') + '<div class="ol-two"><button type="button" class="tool-btn primary" data-a="yes">Accepter</button><button type="button" class="tool-btn" data-a="no">Refuser</button></div></div>';
       else h += '<div class="ol-stat' + (msgErr ? ' err' : '') + '" id="ol-stat" role="status">' + esc(msg) + '</div>';
+      if (S.vs && !asking) h += '<div class="pg-hint">La partie démarre toute seule dès que ' + esc(S.vs) + ' touche « Jouer ». Aucun code à donner.</div><button type="button" class="tool-btn pg-add" data-a="nolonger">Pas de réponse ? Envoyer un lien</button>';
       h += '<div class="pg-label">Votre cible</div>' + (camOn && !camErr ? '<div class="ol-prev"><video id="ol-self" playsinline muted autoplay></video></div>' : '') +
         '<div class="pg-hint">' + (camErr ? esc(camErr) : 'Posez le téléphone sur un support stable, la cible entière à l\'image. Votre adversaire la verra pendant la partie. Pas de son. Le Wi-Fi est conseillé.') + '</div>' +
         '<button type="button" class="tool-btn pg-add" data-a="cam">' + (camOn ? 'Jouer sans montrer ma cible' : 'Montrer ma cible') + '</button>';
@@ -329,9 +346,10 @@
       var r = saved(), ro = []; try { ro = window.PDCRoster.getAll(); } catch (e) {}
       if (msg) h += '<div class="ol-stat' + (msgErr ? ' err' : '') + '" id="ol-stat" role="status">' + esc(msg) + '</div>';
       if (r) h += '<div class="pg-resume"><div><b>Partie en cours</b><span>' + esc(r.names[0]) + ' contre ' + esc(r.names[1]) + '</span></div><button type="button" class="tool-btn primary" data-a="resume">Reprendre</button></div>';
+      if (pend.length === 6 && name()) h += '<button type="button" class="pg-go" style="margin-top:0" data-a="joinnow">Rejoindre la partie ' + esc(pend) + '</button>';
       h += '<div class="pg-label">Votre nom</div><input class="text-field" id="ol-name" type="text" maxlength="14" autocomplete="off" placeholder="Prénom ou pseudo" aria-label="Votre nom" value="' + esc(name()) + '">' +
         (ro.length ? '<div class="chip-row" style="margin-top:8px">' + ro.slice(0, 40).map(function (x) { return '<button type="button" class="pick-chip" data-n="' + esc(x) + '">' + esc(x) + '</button>'; }).join('') + '</div>' : '') +
-        '<div class="pg-label">Rejoindre une partie</div><div class="ol-join"><input class="text-field" id="ol-codein" type="text" maxlength="7" autocomplete="off" autocapitalize="characters" placeholder="Code reçu" aria-label="Code de la partie" value="' + esc(pend) + '"><button type="button" class="tool-btn primary" data-a="join">Rejoindre</button></div>' +
+        '<div class="pg-label">Rejoindre une partie</div><div class="ol-join"><input class="text-field" id="ol-codein" type="text" maxlength="400" autocomplete="off" autocapitalize="characters" placeholder="Code ou lien" aria-label="Code ou lien de la partie" value="' + esc(pend) + '"><button type="button" class="tool-btn primary" data-a="join">Rejoindre</button></div><button type="button" class="tool-btn pg-add" style="margin-top:8px" data-a="paste">Coller le code ou le lien reçu</button>' +
         '<div class="pg-label">Ou créer une partie</div>' + tiles('game', [[501, '501', 'Référence du club'], [301, '301', 'Partie rapide'], [701, '701', 'Longue partie']], o.game, 'g3') +
         '<div style="height:8px"></div>' + tiles('dbl', [[1, 'Double', 'Sortie sur un double'], [0, 'Simple', 'N\'importe quelle case']], o.dbl ? 1 : 0, 'g2') +
         '<div style="height:8px"></div>' + tiles('legs', [[1, '1', 'Sèche'], [3, '3', 'Meilleur de 3'], [5, '5', 'Meilleur de 5'], [7, '7', 'Meilleur de 7']], o.legs, 'g4') +
@@ -352,6 +370,14 @@
     if (c.length !== 6) { toast('Le code compte 6 caractères'); return; }
     if (ready()) openGame(false, c);
   }
+  function paste() {
+    var no = function () { toast('Restez appuyé dans la case, puis touchez « Coller »'); var i = document.getElementById('ol-codein'); if (i) i.focus(); };
+    if (!navigator.clipboard || !navigator.clipboard.readText) { no(); return; }
+    navigator.clipboard.readText().then(function (t) {
+      var c = findCode(t); if (!c) { toast('Pas de code de partie dans ce que vous avez copié'); return; }
+      pend = c; draw();
+    }, no);
+  }
   function onClick(e) {
     var b = e.target.closest('button'); if (!b) return;
     if (b.dataset.n) { lset(K_NAME, b.dataset.n); document.getElementById('ol-name').value = name(); return; }
@@ -360,6 +386,12 @@
     if (a === 'close') { if (S && view === 'wait') { leave(); view = 'home'; msg = ''; } pend = ''; hide(); }
     else if (a === 'create') { if (ready()) openGame(true); }
     else if (a === 'join') join();
+    else if (a === 'joinnow') { if (ready()) openGame(false, pend); }
+    else if (a === 'paste') paste();
+    else if (a === 'copycode') copy(S.code, 'Code copié');
+    else if (a === 'copylink') copy(link(), 'Lien copié');
+    else if (a === 'nolonger') { S.vs = ''; say('Partie ouverte. En attente de votre adversaire…'); draw(); }
+    else if (a === 'tosalon') { S.posted = true; draw(); window.PDCSalon.say('Je propose une partie en ' + S.opts.game + ', code ' + S.code).catch(function () { if (S) S.posted = false; draw(); toast('Message non envoyé'); }); }
     else if (a === 'resume') { if (P().busy()) toast('Terminez ou quittez d\'abord la partie en cours'); else resume(); }
     else if (a === 'yes' || a === 'no') answer(a === 'yes');
     else if (a === 'cam') toggleCam();
@@ -375,7 +407,7 @@
     if (inMatch) { window.PDCNav.show('play'); return; }
     if (S && S.names) leave();   // partie terminée, encore reliée
     if (code) pend = code;
-    if (!S) { view = 'home'; msg = code ? 'Indiquez votre nom, puis touchez « Rejoindre ».' : ''; msgErr = false; }
+    if (!S) { view = 'home'; msg = code && !name() ? 'Indiquez votre nom, puis touchez « Rejoindre ».' : ''; msgErr = false; }
     show();
   }
   function note() { var n = document.getElementById('home-online-note'); if (n) n.textContent = saved() ? 'Partie en cours : reprendre' : ''; }
@@ -394,8 +426,8 @@
   window.addEventListener('hashchange', fromLink);
   window.PDCOnline = {
     host: function (key, vs) { return fromSalon(true, '', key, vs); }, join: function (code, key) { return fromSalon(false, code, key); },
-    status: function () { return inMatch ? 'match' : (S ? (S.names ? 'fin' : 'wait') : ''); }, name: name, setName: function (n) { lset(K_NAME, cleanName(n)); }, game: function () { return opts().game; },
-    changed: changed, mountBar: mountBar, rematch: rematch, leave: function () { leave(); hide(); }, showRemote: showRemote, camStream: function () { return S && camOn ? cam : null; } };
+    findCode: findCode, openWith: function (code) { openHome(code); }, status: function () { return inMatch ? 'match' : (S ? (S.names ? 'fin' : 'wait') : ''); }, name: name, setName: function (n) { lset(K_NAME, cleanName(n)); }, game: function () { return opts().game; },
+    changed: changed, mountBar: mountBar, rematch: rematch, leave: function () { leave(); hide(); }, showRemote: showRemote, changeCam: function () { if (S && cam) { stopCam(); startCam(); } }, camStream: function () { return S && camOn ? cam : null; } };
   function init() { var t = document.getElementById('home-online'); if (t) t.addEventListener('click', function () { openHome(''); }); note(); fromLink(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

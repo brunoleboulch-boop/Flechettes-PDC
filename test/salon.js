@@ -4,7 +4,7 @@
    Voir GUIDE-SALON.txt. */
 (function () {
   'use strict';
-  var K_CLUB = 'pdc_salon_club', K_ID = 'pdc_salon_id', K_SEEN = 'pdc_salon_vu', BEAT = 30000, ALIVE = 75000, INVITE = 120000, WANT = 30 * 60000, WEEK = 7 * 24 * 3600000;
+  var K_CLUB = 'pdc_salon_club', K_ID = 'pdc_salon_id', K_SEEN = 'pdc_salon_vu', BEAT = 30000, ALIVE = 75000, INVITE = 10 * 60000, WANT = 30 * 60000, WEEK = 7 * 24 * 3600000;
   var DB = String((window.PDC_ENLIGNE || {}).salonURL || '').replace(/\/+$/, '');
   var club = '', id = '', src = null, data = {}, off = 0, state = 'off', beatT = null, retryT = null, want = 0, sent = null, asked = '', wanted = {}, first = true, ov = null, pop = null, draft = '';
 
@@ -134,13 +134,14 @@
     if (full || !ov.firstChild || ov.dataset.room !== String(inRoom)) {
       ov.dataset.room = String(inRoom);
       var h = '<div class="ol-in"><button type="button" class="tool-btn ol-close" data-a="close">✕ Fermer</button><div class="pg-eyebrow">Essai</div><h2 class="pg-title">Salon du club</h2>';
-      if (!inRoom) h += '<div class="pg-hint">Voyez qui est en ligne et lancez une partie à distance. Le code du club est donné par le club ; il n\'est demandé qu\'une fois.</div>' +
+      if (!inRoom) h += '<div class="pg-hint">Voyez qui est en ligne et lancez une partie à distance.</div>' +
         '<div class="pg-label">Votre nom</div><input class="text-field" id="sl-name" maxlength="14" autocomplete="off" placeholder="Prénom ou pseudo" aria-label="Votre nom" value="' + esc(me()) + '">' +
-        '<div class="pg-label">Code du club</div><input class="text-field" id="sl-code" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Code du club" value="' + esc(club) + '"><button type="button" class="pg-go" data-a="enter">Entrer</button>';
-      else h += '<div class="ol-stat" id="sl-stat" role="status" hidden></div><button type="button" class="pg-go" style="margin-top:0" data-a="want" id="sl-want"></button><div class="pg-label">En ligne</div><div id="sl-people"></div>' +
+        '<div class="pg-label">Code du club</div><input class="text-field" id="sl-code" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Code du club" value="' + esc(club) + '"><div class="pg-hint" style="margin-top:8px">C\'est la clé du salon : le même code pour tous les membres, demandé une seule fois. Vous ne l\'avez pas ? Demandez-le à un membre déjà dans le salon : son bouton « Inviter un membre » vous envoie un lien qui le remplit tout seul. Ce n\'est pas le code d\'une partie.</div><button type="button" class="pg-go" data-a="enter">Entrer</button>';
+      else h += '<div class="ol-stat" id="sl-stat" role="status" hidden></div><button type="button" class="pg-go" style="margin-top:0" data-a="want" id="sl-want"></button><div class="pg-label">En ligne</div><div class="pg-hint">Touchez « Défier » : l\'autre reçoit la demande et, s\'il accepte, la partie démarre toute seule.</div><div id="sl-people"></div>' +
         '<div class="pg-label">Tchat</div><div class="sl-msgs" id="sl-msgs" aria-live="polite"></div><div class="ol-join"><input class="text-field sl-in" id="sl-msg" maxlength="200" autocomplete="off" placeholder="Votre message" aria-label="Votre message"><button type="button" class="tool-btn primary" data-a="say">Envoyer</button></div>' +
         '<div class="pg-hint" style="margin-top:8px">Les messages sont lus par tous ceux qui ont le code du club et s\'effacent après sept jours. On ne voit que les membres qui ont l\'application ouverte.</div>' +
-        '<div class="ol-two"><button type="button" class="tool-btn" data-a="invite">Inviter un membre</button><button type="button" class="tool-btn" data-a="quit">Quitter le salon</button></div>';
+        '<div class="pg-label">Faire venir un membre</div><div class="pg-hint">Envoyez-lui le lien, ou donnez-lui le code du club. Seulement aux membres du club.</div><button type="button" class="ol-code sl-club" data-a="copyclub" aria-label="Copier le code du club">' + esc(club) + '<small>Code du club · toucher pour copier</small></button>' +
+        '<div class="ol-two"><button type="button" class="tool-btn primary" data-a="invite">Inviter un membre</button><button type="button" class="tool-btn" data-a="quit">Quitter le salon</button></div>';
       ov.innerHTML = h + '</div>'; var i = document.getElementById('sl-msg'); if (i) i.value = draft;
     }
     if (!inRoom) return;
@@ -154,10 +155,16 @@
       return '<div class="sl-p' + (p.w ? ' want' : '') + '"><div><b>' + esc(p.n) + (p.me ? ' (vous)' : '') + '</b><span>' + (p.busy ? 'En partie' : (p.w ? 'Veut jouer' : 'En ligne')) + '</span></div>' + (p.me || p.busy ? '' : '<button type="button" class="tool-btn' + (p.w ? ' primary' : '') + '" data-c="' + esc(p.id) + '">Défier</button>') + '</div>';
     }).join('');
     var box = document.getElementById('sl-msgs'), M = msgs(), end = box.scrollTop + box.clientHeight > box.scrollHeight - 30, last = M.length ? M[M.length - 1].k : '';
-    box.innerHTML = M.length ? M.map(function (q) { return '<div class="sl-m' + (q.i === id ? ' me' : '') + '"><small>' + esc(q.n) + ' · ' + hour(q.t) + '</small>' + esc(q.x) + '</div>'; }).join('') : '<div class="pg-hint" style="margin:0">Aucun message.</div>';
+    box.innerHTML = M.length ? M.map(function (q) { return '<div class="sl-m' + (q.i === id ? ' me' : '') + '"><small>' + esc(q.n) + ' · ' + hour(q.t) + '</small>' + linkCodes(q) + '</div>'; }).join('') : '<div class="pg-hint" style="margin:0">Aucun message.</div>';
     if (end || full) box.scrollTop = box.scrollHeight;
     if (last) lset(K_SEEN, String(M[M.length - 1].t));
   }
+  // Un code ou un lien de partie écrit dans le tchat devient un bouton.
+  function linkCodes(q) {
+    var c = q.i !== id && now() - q.t < 2 * 3600000 && window.PDCOnline.findCode(q.x);
+    return esc(q.x) + (c ? '<button type="button" class="tool-btn primary sl-join" data-j="' + c + '">Rejoindre la partie ' + c + '</button>' : '');
+  }
+  function post(x) { return call('POST', 'messages', { i: id, n: me(), x: x, t: { '.sv': 'timestamp' } }); }
   function note() {
     var e = document.getElementById('home-salon-note'); if (!e) return;
     var o = people().filter(function (p) { return !p.me; }), w = o.filter(function (p) { return p.w; }), seen = +ls(K_SEEN) || 0, u = msgs().filter(function (q) { return q.t > seen && q.i !== id; }).length;
@@ -173,11 +180,13 @@
     var x = txt(draft, 200); if (!x) return;
     if (state !== 'on') { toast('Pas de liaison avec le salon'); return; }
     var i = document.getElementById('sl-msg'); draft = ''; i.value = '';
-    call('POST', 'messages', { i: id, n: me(), x: x, t: { '.sv': 'timestamp' } }).catch(function () { toast('Message non envoyé'); if (!draft) { draft = x; var j = document.getElementById('sl-msg'); if (j) j.value = x; } });
+    post(x).catch(function () { toast('Message non envoyé'); if (!draft) { draft = x; var j = document.getElementById('sl-msg'); if (j) j.value = x; } });
   }
   function onClick(e) {
     var b = e.target.closest('button'); if (!b) return; var a = b.dataset.a;
     if (b.dataset.c) { var p = people().filter(function (q) { return q.id === b.dataset.c; })[0]; if (p) challenge(p); }
+    else if (b.dataset.j) { if (window.PDCOnline.status()) toast('Vous avez déjà une partie en ligne ouverte'); else { hide(); window.PDCOnline.openWith(b.dataset.j); } }
+    else if (a === 'copyclub') { if (navigator.clipboard) navigator.clipboard.writeText(club).then(function () { toast('Code du club copié'); }, function () { toast('Copie impossible sur ce téléphone'); }); }
     else if (a === 'close') hide();
     else if (a === 'enter') enter();
     else if (a === 'say') say();
@@ -198,7 +207,7 @@
   });
   window.addEventListener('pagehide', bye);
   window.addEventListener('hashchange', fromLink);
-  window.PDCSalon = { open: open, changed: function () { if (state === 'on') { beat().catch(function () {}); check(); } } };
+  window.PDCSalon = { open: open, ready: function () { return state === 'on'; }, say: post, changed: function () { if (state === 'on') { beat().catch(function () {}); check(); } } };
   function init() {
     var t = document.getElementById('home-salon'); if (t) t.addEventListener('click', open);
     id = ls(K_ID); if (!/^[A-Z0-9]{16}$/.test(id)) { id = rnd(16); lset(K_ID, id); }

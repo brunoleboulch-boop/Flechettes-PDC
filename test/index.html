@@ -749,7 +749,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261228-2330-test">
+<meta name="pdc-build" content="20261229-0400-test">
 </head>
 <body>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigation principale"><div class="bn-in">
@@ -7086,7 +7086,17 @@ body.pt-on .tm-title::after { content: ' 📷'; }
     window.addEventListener('online', flush);
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') flush(); });
   }
-  window.PDCPhoto = { active: active, volley: volley, flush: flush, refresh: refresh };
+  // Essais de la lecture en direct (camera.js) : même file d'attente et même dossier, avec leur propre accord.
+  function send(blob, info, max) {
+    return keys().then(function (ks) {
+      if (max && ks.length >= max) return;   // longtemps hors connexion : on n'encombre pas le téléphone
+      var meta = { v: 1, ts: new Date().toISOString(), build: BUILD, dev: devId() };
+      Object.keys(info).forEach(function (k) { meta[k] = info[k]; });
+      return put({ id: rid(), ts: Date.now(), meta: meta, blob: blob }).then(flush);
+    });
+  }
+  function status() { return keys().then(function (ks) { return { wait: ks.length, sent: sentCount(), err: lastErr }; }); }
+  window.PDCPhoto = { send: send, status: status, active: active, volley: volley, flush: flush, refresh: refresh };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
@@ -7113,6 +7123,14 @@ body.cam-on { overflow: hidden; }
 .cm-view { position: relative; flex: 1; min-height: 120px; border-radius: 16px; overflow: hidden; background: #000; }
 .cm-view video, .cm-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cm-view video { object-fit: contain; }
+.cm-view video.off { opacity: 0; }
+.cm-tabs { position: absolute; left: 8px; top: 8px; display: flex; gap: 6px; z-index: 2; }
+.cm-row[hidden], .cm-tabs[hidden], .cm-pick[hidden], .cm-pick [hidden] { display: none; }
+.cm-tabs button { min-height: 40px; padding: 6px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.35); background: rgba(20,16,8,0.78); color: #fff; font: inherit; font-size: 0.85rem; font-weight: 700; }
+.cm-tabs button.on { background: #f0b429; border-color: #f0b429; color: #1a1405; }
+.cm-pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cm-pick label { flex: 1 1 200px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cm-pick select { flex: 1; min-width: 0; min-height: 44px; padding: 6px 8px; border-radius: 10px; border: 1px solid #4a4336; background: #262118; color: inherit; font: inherit; font-size: 1rem; }
 .cm-view canvas { touch-action: none; }
 .cm-status { min-height: 1.4em; font-size: 0.95rem; line-height: 1.35; text-align: center; }
 .cm-status.ok { color: #7ee2a8; } .cm-status.warn { color: #ffcf70; } .cm-status.err { color: #ff9d94; font-weight: 700; }
@@ -7147,6 +7165,8 @@ body.cam-on { overflow: hidden; }
 .ol-ov { position: fixed; inset: 0; z-index: 70; display: none; overflow: auto; background: var(--bg); color: var(--ink); font-family: var(--font-body); padding: calc(14px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
 .ol-ov.show { display: block; } .ol-in { max-width: 520px; margin: 0 auto; }
 .ol-in .pg-title { margin-bottom: 10px; } .ol-close { float: right; } .ol-in .text-field { width: 100%; box-sizing: border-box; }
+button.ol-code { display: block; width: 100%; padding: 10px; border: 1px dashed var(--line); border-radius: 16px; background: none; color: inherit; cursor: pointer; } .ol-code small { display: block; font: 500 0.75rem var(--font-body); letter-spacing: 0; color: var(--ink-soft); }
+.ol-code.sl-club { font-size: 1.15rem; letter-spacing: .03em; margin: 0 0 4px; } .sl-join { display: block; width: 100%; margin-top: 6px; }
 .ol-code { font-family: var(--font-head); font-weight: 900; font-size: 2.8rem; letter-spacing: .16em; text-align: center; margin: 12px 0; user-select: all; }
 .ol-join { display: flex; gap: 8px; } .ol-join input { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .14em; font-weight: 700; } .ol-join button { flex: none; }
 .ol-stat { padding: 12px 14px; margin: 12px 0; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); line-height: 1.4; font-size: 0.92rem; }
@@ -7170,9 +7190,11 @@ body.cam-on { overflow: hidden; }
 .cm-view .cm-remote { display: none; } .cm-remote.on { display: block; } .cm-view .cm-remote.on { inset: auto 6px 6px auto; width: 96px; height: 72px; border-radius: 8px; border: 1px solid rgba(255,255,255,.5); background: #000; z-index: 2; }
 .waiting .cm-view .cm-remote.on { inset: 0; width: 100%; height: 100%; border: 0; border-radius: 0; } .waiting .cm-darts, .waiting .cm-hint, .waiting .cm-play .cm-row { display: none; }
 </style>
+<link rel="stylesheet" href="relief3d.css">
 <script src="vision.js"></script>
 <script src="camera.js"></script>
 <script src="enligne.js"></script>
 <script src="salon.js"></script>
+<script src="menu3d.js"></script>
 </body>
 </html>
