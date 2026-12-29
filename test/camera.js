@@ -325,12 +325,9 @@
   }
   function locate() {
     var w = video.videoWidth, h = video.videoHeight, k = Math.min(1, 1000 / Math.max(w, h)), g = grab(cvF, 0, 0, w, h, k), b = V.findBoard(g.img), old = H;
-    if (b && b.quality > 0.75 && b.resid <= 1.6) {
+    if (V.sure(b)) {
       H = scaleH(b.H, 1 / k); eye.aligned = false;
-      if (old && eye.turned) {   // le 20 a été placé à la main : la nouvelle recherche garde cette orientation
-        var u = V.apply(V.mul(V.inv(old), H), 0, -100);
-        H = V.turned(H, -2 * Math.round(Math.atan2(u[0], -u[1]) / V.SEG / 2));
-      }
+      if (old && eye.turned) H = V.keepTop(H, old);   // le 20 a été placé à la main : la nouvelle recherche garde cette orientation
       return true;
     }
     if (H && refineAt(H)) return true;   // calage précédent encore bon
@@ -542,11 +539,29 @@
     for (var j = 0; j < 24; j++) { var p = V.apply(H, 205 * Math.sin(j * Math.PI / 12), -205 * Math.cos(j * Math.PI / 12)); x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
     x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(w, Math.ceil(x1)); y1 = Math.min(h, Math.ceil(y1));
     roi = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-    tracker = new V.Tracker({ H: H, w: w, h: h, zoom: zoom, ask: advice, old: eye.old || null, onEvent: function (t, d) {
+    tracker = new V.Tracker({ H: H, w: w, h: h, zoom: zoom, ask: advice, old: eye.old || null, whole: function () { var k = Math.min(1, 1000 / Math.max(w, h)), g = grab(cvF, 0, 0, w, h, k); return { img: g.img, k: k, ox: 0, oy: 0 }; }, onEvent: function (t, d) {
+      if (t === 'decale') { shifted(i, eye, d.gap); return; }
       if (t === 'vide') { H = tracker.H; eye.old = tracker.vide; }
       if (fusion) fusion.add(i, t, d, performance.now()); else onEvent(t, d);
     } });
   }
+  // Le téléphone a été déplacé après le calibrage : on recale tout seul sur la cible, puis on repart d'une cible vide.
+  function shifted(i, e, gap) {
+    var id = session, now = Date.now(), ok = false; if (e.redo && now - e.redo < 20000) return;
+    e.redo = now;
+    setTimeout(function () {
+      if (id !== session || !isOpen || mode !== 'play' || seen[i] !== e || !e.stream) return;
+      save();
+      within(e, function () {
+        var old = H, turned = eye.turned; ok = false; eye.turned = true;   // le 20 reste du même côté
+        try { if (locate()) { eye.old = null; aim(i); ok = true; } else H = old; } catch (er) { H = old; }
+        eye.turned = turned;
+      });
+      save(); draw(); tabs(); if (!ok) return;
+      status((multi() ? nameOf(e) + ' : l' : 'L') + 'e téléphone avait bougé, le calage a été refait.' + part(e), 'warn');
+    }, 0);
+  }
+  function part(e) { return within(e, function () { return H && video.videoWidth && !place().whole; }) ? ' Une partie de la cible sort de l\'image : reculez ' + (outer(e.label) ? 'la caméra' : 'le téléphone') + ' ou recentrez la cible.' : ''; }
   function look() {
     if (!stream || !tracker || video.readyState < 2) return '';
     var m = Math.max(roi.w, roi.h);
@@ -566,6 +581,7 @@
     } catch (e) { status('Lecture interrompue (' + ((e && e.message) || 'erreur') + '). Recalibrez.', 'err'); return; }
     if (isOpen && mode === 'play' && id === session) timer = setTimeout(loop, TICK);
   }
+  function cut() { return !far && seen[0] ? part(seen[0]) : ''; }
   function onEvent(t, d) {
     if (film) { filmed(t, d || {}); return; }
     if (waiting) { if (t === 'vide') { darts = []; visitClosed = false; } return; }   // en ligne : l'adversaire joue, les fléchettes d'échauffement ne comptent pas
@@ -578,10 +594,11 @@
     } else if (t === 'precise') {   // une caméra de plus a vu la fléchette : la case est affinée
       if (visitClosed || darts.indexOf(d) < 0) return;
       chosen = null; paint(); status('Fléchette ' + (darts.indexOf(d) + 1) + ' précisée : ' + d.l + (d.sure ? '' : ' (à vérifier)'), d.sure ? 'ok' : 'warn');
-    } else if (t === 'retrait') status(darts.length < 3 && !visitClosed ? 'Retrait. S\'il manque une fléchette, enlevez d\'abord les autres et laissez-la une seconde.' : 'Retrait des fléchettes… Si la lecture ne repart pas ensuite, touchez « Relancer ».');
+    } else if (t === 'desaccord') status('Les deux caméras ne placent pas les fléchettes au même endroit. Cible vide, touchez « Recalibrer » sur les deux.', 'warn');
+    else if (t === 'retrait') status(darts.length < 3 && !visitClosed ? 'Retrait. S\'il manque une fléchette, enlevez d\'abord les autres et laissez-la une seconde.' : 'Retrait des fléchettes… Si la lecture ne repart pas ensuite, touchez « Relancer ».');
     else if (t === 'reste') status('Il reste une fléchette dans la cible : retirez-la. Si la cible est vide, touchez « Relancer ».', 'warn');
     else if (t === 'vide') {
-      if (d.first) { status(quick ? 'Prêt : lancez. S\'il restait des fléchettes dans la cible, retirez-les et touchez « Recalibrer ».' : 'Prêt : lancez.', 'ok'); quick = false; }
+      if (d.first) { status(quick ? 'Prêt : lancez. S\'il restait des fléchettes dans la cible, retirez-les et touchez « Recalibrer ».' : 'Prêt : lancez.' + cut(), cut() ? 'warn' : 'ok'); quick = false; }
       else {
         if (visitClosed || !darts.length) { visitClosed = false; darts = []; status('Cible vide : lancez.', 'ok'); paint(); }
         else if (auto() && editIdx < 0 && !choices().ask) validate(true);
@@ -602,7 +619,8 @@
       if (darts.length < 3) { darts.push(d); keepDart(d); }
       m.d = flatDart(d); beep(); status('Fléchette ' + darts.length + ' : ' + d.l + ' (envoyée)', 'ok');
     } else if (t === 'precise') { m.d = flatDart(d); status('Fléchette précisée : ' + d.l, 'ok'); }
-    else if (t === 'vide') { m.first = !!d.first; if (!d.first) past = visit; darts = []; keepEmpty(); status(d.first ? 'Prêt : lancez. Suivez la partie sur l\'autre écran.' : 'Cible vide : lancez.', 'ok'); }
+    else if (t === 'vide') { m.first = !!d.first; if (!d.first) past = visit; darts = []; keepEmpty(); status(d.first ? 'Prêt : lancez. Suivez la partie sur l\'autre écran.' + cut() : 'Cible vide : lancez.', cut() ? 'warn' : 'ok'); }
+    else if (t === 'desaccord') return;
     else if (t === 'retrait') status('Retrait des fléchettes…');
     else if (t === 'reste') status('Il reste une fléchette dans la cible : retirez-la. Si la cible est vide, touchez « Relancer ».', 'warn');
     else if (t === 'gene') status('Cible cachée : la lecture reprendra quand elle sera dégagée.');
@@ -775,7 +793,7 @@
     return { c: c, H: V.norm(V.mul([g.k, 0, -g.ox, 0, g.k, -g.oy, 0, 0, 1], tracker.H)) };
   }
   function keepEmpty() { visit = sending() ? { vide: shot(), lues: [] } : null; }
-  function keepDart(d) { if (visit && sending()) visit.lues.push({ s: shot(), l: d.l, x: d.x, y: d.y, sure: !!d.sure, late: !!d.late, cams: d.cams || 1, alt: d.alt || null, raw: d.raw || null, both: d.both || null }); }
+  function keepDart(d) { if (visit && sending()) visit.lues.push({ s: shot(), l: d.l, x: d.x, y: d.y, sure: !!d.sure, late: !!d.late, cams: d.cams || 1, alt: d.alt || null, raw: d.raw || null, both: d.both || null, yeux: d.yeux || null }); }
   function keepEnd() {
     var v = visit; visit = null;
     if (!v || !v.vide || !v.lues.length || !sending()) return;
@@ -785,8 +803,8 @@
     S.forEach(function (q, i) { q.at = [(i % 2) * w, (i >> 1) * h, q.c.width, q.c.height]; g.drawImage(q.c, q.at[0], q.at[1]); });
     var ref = function (q) { return q ? { at: q.at, H: q.H.map(function (n) { return +n.toPrecision(7); }) } : null; };
     var fin = darts.map(function (d) { return { l: d.l, n: d.n, m: d.m, v: d.v }; }), total = sum();
-    var data = { format: 'essai-camera-1', zoom: seen[0] && seen[0] !== eye ? seen[0].zoom : zoom, cameras: Math.max(1, seen.length), vide: ref(v.vide), finales: fin.map(function (d) { return d.l; }),
-      lues: v.lues.map(function (q) { return { l: q.l, x: q.x, y: q.y, sure: q.sure, late: q.late, cams: q.cams, alt: q.alt, raw: q.raw, both: q.both, img: ref(q.s) }; }) };
+    var data = { format: 'essai-camera-1', zoom: seen[0] && seen[0] !== eye ? seen[0].zoom : zoom, cameras: Math.max(1, seen.length) + (duo() ? 1 : 0), role: film ? 'deuxieme' : 'partie', version: (document.querySelector('meta[name="pdc-build"]') || {}).content || '', vide: ref(v.vide), finales: fin.map(function (d) { return d.l; }),
+      lues: v.lues.map(function (q) { return { l: q.l, x: q.x, y: q.y, sure: q.sure, late: q.late, cams: q.cams, alt: q.alt, raw: q.raw, both: q.both, yeux: q.yeux, img: ref(q.s) }; }) };
     try { data.journal = ((seen[0] && seen[0] !== eye ? seen[0].tracker : tracker) || {}).log; } catch (e) {}
     data.corrige = data.finales.join() !== data.lues.map(function (q) { return q.l; }).join();
     c.toBlob(function (b) {
