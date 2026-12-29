@@ -841,8 +841,13 @@
   function Fusion(n, onEvent) { this.n = n; this.emit = onEvent; this.eye = []; for (var i = 0; i < n; i++) this.eye.push({ ok: true, fresh: false, empty: false, count: 0 }); this.groups = []; this.phase = 'init'; this.count = 0; this.clearAt = 0; this.wait = Fusion.WAIT; }
   Fusion.WAIT = 1300;
   Fusion.prototype.live = function () { return this.eye.filter(function (e) { return e.ok; }).length; };
+  // Une caméra annonce qu'elle a vu une fléchette et que le modèle la relit : on l'attend, sinon son avis tardif compterait une deuxième fléchette.
+  Fusion.HOLD = 3200;
+  Fusion.prototype.reading = function (i, on, now) { if (this.eye[i]) this.eye[i].hold = on ? now : 0; };
+  function held(e, now) { return e.ok && !!e.hold && now - e.hold < Fusion.HOLD; }
   Fusion.prototype.add = function (i, t, d, now) {
     var e = this.eye[i], me = this;
+    if (t !== 'gene') e.hold = 0;
     if (t === 'perdu') { e.ok = false; this.emit('perdu', { eye: i, left: this.live() }); return; }
     if (t === 'gene') { this.emit('gene', { eye: i }); return; }
     e.ok = true;
@@ -859,7 +864,7 @@
     e.count++;
     var best = null;
     this.groups.forEach(function (g) {
-      if (g.L.some(function (q) { return q.eye === i; })) return;
+      if (g.done || g.L.some(function (q) { return q.eye === i; })) return;   // done : déjà rangée comme autre lecture d'une fléchette comptée
       var m = meet(g.L.concat([d])), k = m.cost / (g.L.length + 1);
       if (m.off.every(function (o) { return o < 5; }) && Math.sqrt(Math.pow(m.x - d.x, 2) + Math.pow(m.y - d.y, 2)) < 45 && (!best || k < best.k)) best = { g: g, k: k };
     });
@@ -870,9 +875,10 @@
   Fusion.prototype.show = function (g, now) {
     var need = Math.min(2, this.live()), n = g.L.length;
     if (!g.out && n < this.live() && now - g.t < (n >= need ? 350 : this.wait)) return;
+    if (!g.out && n < need && this.eye.some(function (e, i) { return held(e, now) && !g.L.some(function (q) { return q.eye === i; }); })) return;
     if (!g.out && n === 1 && this.live() === 2) {   // deux caméras, une seule fléchette, deux endroits différents : on garde la lecture la plus nette, à vérifier
       var o = this.groups.filter(function (q) { return q !== g && !q.out && !q.dead && q.L.length === 1 && q.L[0].eye !== g.L[0].eye && !q.late && !g.late; })[0];
-      if (o) { if (o.L[0].sure && !g.L[0].sure) { var z = g; g = o; o = z; } o.dead = true; g.other = [o.L[0].x, o.L[0].y]; }
+      if (o) { if (o.L[0].sure && !g.L[0].sure) { var z = g; g = o; o = z; } o.dead = o.done = true; g.other = [o.L[0].x, o.L[0].y]; }
     }
     if (!g.out && n < 2 && this.live() > 2) { g.dead = true; return; }   // vue par une seule caméra sur trois : une ombre ou un reflet
     var m = n > 1 ? meet(g.L) : g.L[0];
@@ -896,7 +902,7 @@
     var me = this;
     this.groups.forEach(function (g) { if (!g.out && !g.dead) me.show(g, now); });
     if (!this.clearAt) return;
-    var busy = this.eye.filter(function (e) { return e.ok && e.count && !e.empty; }).length;
+    var busy = this.eye.filter(function (e) { return held(e, now) || (e.ok && e.count && !e.empty); }).length;
     if (busy && now - this.clearAt < 2500) return;
     if (busy > this.live() / 2) { this.clearAt = 0; return; }   // la plupart voient encore des fléchettes : une caméra s'est trompée
     this.clearAt = 0; this.groups = []; this.count = 0; this.phase = 'jeu';
