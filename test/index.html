@@ -763,9 +763,10 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261229-1900-test">
+<meta name="pdc-build" content="20261229-2100-test">
 </head>
 <body>
+<script src="ouverture.js"></script>
 <div class="snd-modal" id="qr-modal" role="dialog" aria-modal="true" aria-label="QR code de l'application"><section class="snd-card qr-card">
   <div class="snd-h"><b>Partager l'application</b><button type="button" class="tool-btn" id="qr-close">✕ Fermer</button></div>
   <svg class="qr-big" viewBox="-4 -4 41 41" shape-rendering="crispEdges" role="img" aria-label="QR code de la version test"><use href="#qr-path"/></svg>
@@ -7548,6 +7549,21 @@ body.cam-on { overflow: hidden; }
 html.m3-gl.m3-look .vs-bar { bottom: calc(94px + env(safe-area-inset-bottom, 0px)); }
 body.live-match .vs-bar, html.m3-gl.m3-look body.live-match .vs-bar { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
 body.pad-open .vs-bar, html.m3-gl.m3-look body.pad-open .vs-bar { bottom: calc(var(--pad-h, 270px) + 6px); }
+/* Quatre joueurs sur un écran peu haut : une seule rangée de cartes. */
+@media (max-height: 760px) and (orientation: portrait) {
+  html .tm-screen .tm-cards.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; } .tm-screen .tm-cards.n4 .tm-card { padding: 5px 3px 4px; } .tm-screen .tm-cards.n4 .tm-name { font-size: 0.8rem; }
+  .tm-screen .tm-cards.n4 .tm-meta { flex-direction: column; gap: 0; align-items: center; } html .tm-screen .tm-cards.n4 .tm-card .tm-rem { font-size: 1.8rem; }
+}
+/* Petits écrans : le clavier du match se resserre pour rester entièrement au-dessus de la barre. */
+@media (max-height: 660px) and (orientation: portrait) {
+  .tm-screen .tm-k { height: 46px; } .tm-screen .tm-cell { height: 50px; font-size: 2.1rem; } .tm-screen .tm-who { margin-bottom: 3px; font-size: 0.88rem; }
+  html .tm-screen .tm-cards .tm-card .tm-rem { font-size: 2.3rem; } .tm-screen .tm-quit, .tm-screen .tm-snd { padding-top: 4px; padding-bottom: 4px; }
+  html .tm-screen .tm-cards { padding-bottom: 7px; }
+}
+@media (max-height: 540px) and (orientation: portrait) {
+  .tm-screen .tm-k { height: 40px; font-size: 1.4rem; } .tm-screen .tm-cell { height: 42px; font-size: 1.8rem; } .tm-screen .tm-back .ico { font-size: 1.1rem; }
+  html .tm-screen .tm-keys { gap: 5px; } html .tm-screen .tm-cards .tm-card .tm-rem { font-size: 1.8rem; } .tm-screen .tm-bar { margin-bottom: 3px; } .tm-screen .tm-foot { padding-top: 2px; } .tm-screen .tm-backsub { display: none; } .tm-screen .tm-body { margin-top: 2px; }
+}
 body.has-vs .tm-screen { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); }
 body.has-vs:not(.live-match) .wrap { padding-bottom: calc(176px + env(safe-area-inset-bottom, 0px)); }
 @media (max-height: 700px) { .cm-big { font-size: 2.4rem; } .cm-hint { display: none; } .cm-dart { min-height: 58px; } .cm-pl { padding: 4px 6px; } .cm-pl span { font-size: 1.3rem; } }
