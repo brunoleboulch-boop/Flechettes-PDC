@@ -8,7 +8,7 @@
   var COMMON = 'pornic-r47p-85d5-v3kh', PRIVATE = /^prive-[a-z0-9]{20}$/;   // clé du salon commun : publique, comme le salon
   var K_CLUB = 'pdc_salon_club', K_IN = 'pdc_salon_entre', K_ROOMS = 'pdc_salon_prives', K_HIDE = 'pdc_salon_masques', K_ID = 'pdc_salon_id', K_SEEN = 'pdc_salon_vu', BEAT = 30000, ALIVE = 75000, INVITE = 10 * 60000, WANT = 30 * 60000, WEEK = 7 * 24 * 3600000;
   var DB = String((window.PDC_ENLIGNE || {}).salonURL || '').replace(/\/+$/, '');
-  var club = '', id = '', src = null, data = {}, off = 0, state = 'off', beatT = null, retryT = null, want = 0, sent = null, asked = '', wanted = {}, first = true, ov = null, pop = null, draft = '', inside = false, making = false, alive = 0;
+  var club = '', id = '', src = null, data = {}, off = 0, state = 'off', beatT = null, retryT = null, want = 0, sent = null, joined = null, asked = '', wanted = {}, first = true, ov = null, pop = null, draft = '', inside = false, making = false, alive = 0;
   var PUSH = String((window.PDC_ENLIGNE || {}).pushURL || ''), K_BELL = 'pdc_salon_alertes', known = 0, lastToast = 0;
 
   function ls(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
@@ -142,9 +142,14 @@
     var st = window.PDCOnline.status(), d = (data.defis || {})[id], idle = !st && !document.body.classList.contains('live-match') && !document.body.classList.contains('cam-on');
     if (sent) {
       var q = (data.defis || {})[sent.to];
+      if (q && q.k === sent.k) sent.seen = true;
+      else if (!q && sent.seen && st === 'wait') { sent.seen = false; window.PDCOnline.accepted(); }   // l'adversaire efface le défi en l'acceptant
       if (st !== 'wait') { if (q && q.k === sent.k) call('DELETE', 'defis/' + sent.to).catch(function () {}); sent = null; }
       else if (q && q.k === sent.k && q.r === true) { var n = sent.n; call('DELETE', 'defis/' + sent.to).catch(function () {}); sent = null; window.PDCOnline.leave(); open(); toast(n + ' ne peut pas jouer maintenant'); }
     }
+    // Relancé par la même personne pendant qu'on cherche encore sa partie précédente : on suit le nouveau défi.
+    if (joined && st !== 'wait') joined = null;
+    if (joined && d && d.d === joined.d && d.k !== joined.k && d.r !== true && /^[A-Z0-9]{6}$/.test(d.c) && /^[A-Z0-9]{16}$/.test(d.k)) { joined = null; asked = d.k; window.PDCOnline.leave(); accept(d); return; }
     if (d && hidden().indexOf(d.d) < 0 && d.r !== true && now() - d.t < INVITE && /^[A-Z0-9]{6}$/.test(d.c) && /^[A-Z0-9]{16}$/.test(d.k) && idle) { if (asked !== d.k) ask(d); }
     else closePop();
     people().forEach(function (p) { if (p.w && !wanted[p.id] && !p.me && idle && state === 'on') toast(p.n + ' veut jouer'); wanted[p.id] = p.w; });
@@ -156,6 +161,12 @@
     call('PUT', 'defis/' + p.id, { d: id, n: me(), c: c, k: k, g: window.PDCOnline.game(), t: { '.sv': 'timestamp' } }).catch(function () { sent = null; toast('Le défi n\'est pas parti. Envoyez plutôt l\'invitation.'); });
     beat().catch(function () {});
   }
+  function accept(d) {
+    hide(); want = 0; if (!window.PDCOnline.join(d.c, d.k, txt(d.n, 14))) return;
+    joined = { d: d.d, k: d.k };
+    var q = (data.defis || {})[id]; if (q && q.k === d.k) { delete data.defis[id]; call('DELETE', 'defis/' + id).catch(function () {}); }
+    beat().catch(function () {});
+  }
   function ask(d) {
     closePop(); asked = d.k;
     pop = document.createElement('div'); pop.className = 'sl-pop'; pop.setAttribute('role', 'alertdialog'); pop.setAttribute('aria-label', 'Défi reçu');
@@ -163,7 +174,7 @@
     pop.addEventListener('click', function (e) {
       var b = e.target.closest('[data-p]'); if (!b) return;
       var yes = b.dataset.p === '1'; pop.remove(); pop = null;
-      if (yes) { hide(); want = 0; window.PDCOnline.join(d.c, d.k); beat().catch(function () {}); }
+      if (yes) accept(d);
       else call('PATCH', 'defis/' + id, { r: true }).catch(function () {});
     });
     document.body.appendChild(pop);

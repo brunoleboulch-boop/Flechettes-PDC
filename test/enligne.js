@@ -8,9 +8,14 @@
   'use strict';
   var PROTO = 1, PREFIX = 'pdc-pornic-', K_SESS = 'pdc_online_sess', K_NAME = 'pdc_online_name', K_OPTS = 'pdc_online_opts', KEEP_MS = 3 * 60 * 60 * 1000;
   var ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', PING = 3000, DEAD = 12000;
+  var NOPATH = 'Les deux appareils se trouvent, mais la liaison directe est bloquée. Sur Android 17, autorisez « Appareils à proximité » pour Chrome, sur les deux : Paramètres, Applications, Chrome, Autorisations. Puis rouvrez l\'application. La recherche continue…';
+  var env = '';   // version d'Android et droit d'accès au réseau local, pour le détail d'un échec
+  try { navigator.userAgentData.getHighEntropyValues(['platformVersion']).then(function (v) { env += ', Android ' + v.platformVersion.split('.')[0]; }, function () {}); } catch (e) {}
+  try { navigator.permissions.query({ name: 'local-network' }).then(function (p) { env += ', réseau local ' + ({ granted: 'autorisé', denied: 'refusé', prompt: 'à demander' }[p.state] || p.state); }, function () {}); } catch (e) {}
   var CFG = window.PDC_ENLIGNE || {};
   var S = null;            // partie : { code, host, token, names, opts, g, fin, his, last, t }
   var peer = null, conn = null, asking = null, linked = false, seen = 0, tick = null, retryT = null, tries = 0, view = '', msg = '', msgErr = false, gone = false, hisFin = false, inMatch = false;
+  var inAt = 0, hidAt = 0, watchT = null, diag = '';   // dernière demande reçue, mise en arrière-plan, surveillance de l'attente, détail technique d'un échec
   var cam = null, camOn = true, camErr = '', camId = 0, outCall = null, inCall = null, remote = null, lock = null, ov = null, bar = null;
 
   function ls(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
@@ -50,12 +55,12 @@
     dropPeer();
     lib().then(function () {
       if (!S || peer) return;
-      var o = { debug: 0, config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }].concat(CFG.iceServers || []) } }, sv = CFG.serveur;
+      var o = { debug: 0, config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }].concat(CFG.iceServers || []) } }, sv = CFG.serveur;
       if (sv) Object.keys(sv).forEach(function (k) { o[k] = sv[k]; });
       var p = peer = S.host ? new window.Peer(PREFIX + S.code, o) : new window.Peer(o);
       p.on('open', function () {
         if (p !== peer) return;
-        if (S.host) { if (!linked && !asking) say(S.names ? 'En attente du retour de votre adversaire…' : S.vs ? 'Défi envoyé à ' + S.vs + '. En attente de sa réponse…' : 'Partie ouverte. En attente de votre adversaire…'); }
+        if (S.host) { if (!linked && !asking && !S.yes && Date.now() - inAt > 15000 && !(msgErr && diag)) say(S.names ? 'En attente du retour de votre adversaire…' : S.vs ? 'Défi envoyé à ' + S.vs + '. En attente de sa réponse…' : 'Partie ouverte. En attente de votre adversaire…'); }
         else dial();
       });
       p.on('connection', function (c) { if (p === peer) incoming(c); });
@@ -66,18 +71,33 @@
   }
   function dropPeer() { clearTimeout(retryT); retryT = null; var p = peer; peer = null; unlink(); if (p) { try { p.destroy(); } catch (e) {} } }
   function peerError(t) {
+    diag = '';
     if (t === 'unavailable-id') {
       if (S.names) { say('Reprise de la partie…'); again(5000, true); }        // l'ancienne connexion met un moment à expirer
-      else if (S.key) { leave(); hide(); toast('La partie n\'a pas pu s\'ouvrir. Relancez le défi.'); }
+      else if (S.key) again(4000, true);        // idem : le code du défi est déjà chez l'adversaire, on le garde
       else { S.code = newCode(); draw(); openPeer(); }
     } else if (t === 'peer-unavailable') {
       if (S.names || S.wasIn) { say('Votre adversaire n\'est pas connecté. Nouvel essai…', true); again(4000); }
-      else { say('Aucune partie ouverte avec le code ' + S.code + '. Vérifiez le code et que votre adversaire a gardé l\'écran ouvert.', true); again(6000); }
+      else { say((S.vs ? S.vs + ' n\'est pas joignable.' : 'Aucune partie ouverte avec le code ' + S.code + '.') + ' L\'application doit rester ouverte à l\'écran sur l\'autre appareil. La recherche continue…', true); again(4000); }
     } else if (t === 'browser-incompatible') say('Ce navigateur ne permet pas de jouer en ligne. Ouvrez l\'application dans Chrome.', true);
     else if (t === 'webrtc' || t === 'negotiation-failed') noPath();
     else { say('Pas de liaison avec le serveur de mise en relation. Vérifiez le réseau. Nouvel essai…', true); again(5000); }
   }
-  function noPath() { say('Les deux téléphones n\'arrivent pas à se joindre directement. Mettez-les tous les deux en Wi-Fi, puis réessayez. Nouvel essai en cours…', true); again(5000); }
+  function noPath() { say(NOPATH, true); again(5000); }
+  function asleep() { say((S.vs || 'L\'autre appareil') + ' ne répond pas. L\'application doit rester ouverte à l\'écran sur l\'autre appareil. La recherche continue…', true); again(3000, true); }
+  // Détail affiché en petit sous un échec : sur une capture d'écran, il dit où la liaison s'arrête. Aucune adresse n'y figure.
+  function detail(c) {
+    var pc = c && c.peerConnection; if (!pc) return '';
+    var kinds = function (d) { var o = {}, r = / typ (\w+)/g, m, s = d && d.sdp || ''; while ((m = r.exec(s))) o[m[1]] = 1; return Object.keys(o).join('+') || 'aucune'; };
+    return 'Détail : réponse ' + (pc.remoteDescription ? 'reçue' : 'non reçue') + ', voies ' + kinds(pc.localDescription) + ' / ' + kinds(pc.remoteDescription) + ', ' + pc.iceConnectionState + env;
+  }
+  // Après une pause d'Android ou un changement de Wi-Fi, la liaison avec le serveur peut être morte sans que le navigateur le dise : on la refait.
+  function refresh() {
+    if (!S || linked || gone || asking || Date.now() - inAt < 20000) return;
+    if (!S.host || !peer || peer.destroyed || !peer.id && !peer.disconnected) { if (!S.host || !peer || peer.destroyed) { clearTimeout(retryT); retryT = null; openPeer(); } return; }
+    try { peer.disconnect(); peer.reconnect(); } catch (e) { openPeer(); }
+  }
+  function watch() { clearInterval(watchT); watchT = setInterval(function () { if (!S) { clearInterval(watchT); return; } if (S.host && !document.hidden) refresh(); }, 40000); }
   function again(ms, fresh) {
     if (retryT || !S) return;
     retryT = setTimeout(function () {
@@ -91,16 +111,20 @@
   function dial() {
     if (!S || S.host || linked || !peer || peer.disconnected) return;
     if (conn) { var old = conn; conn = null; try { old.close(); } catch (e) {} }
-    if (!S.names) say('Recherche de la partie ' + S.code + '…');
+    if (!S.names && !msgErr) say(S.vs ? 'Liaison avec ' + S.vs + '…' : 'Recherche de la partie ' + S.code + '…');
     var c = conn = peer.connect(PREFIX + S.code, { reliable: true, serialization: 'json' }), opened = false;
-    c.on('open', function () { if (c !== conn) return; opened = true; tries = 0; S.wasIn = true; seen = Date.now(); send({ t: 'hello', v: PROTO, name: name(), token: S.token || '', key: S.key || '' }); say('Partie trouvée. En attente de l\'accord de votre adversaire…'); });
+    c.on('open', function () { if (c !== conn) return; opened = true; tries = 0; diag = ''; S.wasIn = true; seen = Date.now(); send({ t: 'hello', v: PROTO, name: name(), token: S.token || '', key: S.key || '' }); say('Partie trouvée. En attente de l\'accord de votre adversaire…'); });
     c.on('data', function (d) { if (c === conn) onData(d); });
     c.on('close', function () { if (c === conn) lost(); });
-    c.on('error', function () { if (c === conn && !opened) noPath(); });
-    setTimeout(function () { if (c === conn && !opened && S && !linked) { if (++tries >= 2) noPath(); else again(500); } }, 15000);
+    c.on('error', function () { if (c === conn && !opened) { diag = detail(c); noPath(); } });
+    setTimeout(function () {
+      if (c !== conn || opened || !S || linked) return;
+      diag = detail(c); if (c.peerConnection && c.peerConnection.remoteDescription) noPath(); else asleep();
+    }, 12000);
   }
   function incoming(c) {
-    var hello = false;
+    var hello = false; inAt = Date.now();
+    if (S && S.host && !linked && !asking && !(msgErr && diag)) say((S.vs || 'Votre adversaire') + ' arrive, liaison en cours…');
     c.on('data', function (d) {
       if (c === conn) { onData(d); return; }
       if (hello || !d || d.t !== 'hello' || !S || !S.host) return;
@@ -114,7 +138,11 @@
     });
     c.on('close', function () { if (c === conn) lost(); else if (asking && asking.c === c) { asking = null; say('Votre adversaire est reparti. En attente…'); draw(); } });
     c.on('error', function () {});
-    setTimeout(function () { if (!hello) { try { c.close(); } catch (e) {} } }, 20000);
+    setTimeout(function () {
+      if (hello) return;
+      if (S && S.host && !linked && !asking) { diag = detail(c); say(NOPATH, true); }
+      try { c.close(); } catch (e) {}
+    }, 11000);
   }
   function refuse(c, why) { try { c.send({ t: 'no', why: why }); } catch (e) {} setTimeout(function () { try { c.close(); } catch (e) {} }, 600); }
   function answer(yes) {
@@ -152,7 +180,7 @@
     if (!S || gone) return;
     if (!was && !S.host && !S.names) say('La liaison a été coupée. Nouvel essai…', true);
     if (!S.host) again(1500);
-    else if (peer && peer.disconnected) again(1500);
+    else { inAt = 0; setTimeout(refresh, 1500); }
   }
   function send(m) { try { if (conn && conn.open) conn.send(m); } catch (e) {} }
 
@@ -221,6 +249,7 @@
     document.body.classList.remove('net-on'); note(); salon();
   }
   function openGame(host, code, key) {
+    inAt = 0; diag = ''; watch();
     S = { key: key || '', code: host ? newCode() : code, host: host, token: '', names: null, opts: opts(), g: 0, fin: false, last: null };
     document.body.classList.add('net-on'); gone = false; tries = 0; msg = 'Connexion…'; msgErr = false;
     view = 'wait'; draw(); startCam(); openPeer(); wake();
@@ -228,12 +257,12 @@
   // Défi lancé ou accepté depuis le salon du club.
   function fromSalon(host, code, key, vs) {
     if (!ready()) return '';
-    openGame(host, code, key); if (vs) S.vs = vs; show();
+    openGame(host, code, key); if (vs) S.vs = vs; view = 'wait'; show();
     return S.code;
   }
   function resume() {
     var s = saved(); if (!s) { draw(); return; }
-    S = s; document.body.classList.add('net-on'); gone = false; tries = 0; inMatch = true; hisFin = false;
+    S = s; inAt = 0; watch(); document.body.classList.add('net-on'); gone = false; tries = 0; inMatch = true; hisFin = false;
     if (!P().resume(cbs)) { inMatch = false; S = null; lset(K_SESS, null); toast('Cette partie ne peut plus être reprise'); draw(); return; }
     S.last = P().match.netState() || S.last;
     hide(); startCam(); openPeer(); paintBar();
@@ -309,7 +338,8 @@
   }
 
   // ---------- Écran d'accueil de la partie en ligne ----------
-  function say(t, err) { msg = t; msgErr = !!err; var s = document.getElementById('ol-stat'); if (s && !asking) { s.textContent = t; s.className = 'ol-stat' + (err ? ' err' : ''); } else if (view === 'wait') draw(); }
+  function say(t, err) { msg = t; msgErr = !!err; if (!asking || view === 'wait') draw(); }
+  function retry() { msgErr = false; tries = 0; inAt = 0; say(S.host ? (S.vs ? 'En attente de ' + S.vs + '…' : 'En attente de votre adversaire…') : 'Nouvelle recherche…'); refresh(); }
   function build() {
     if (ov) return;
     ov = document.createElement('div'); ov.className = 'ol-ov'; ov.id = 'ol-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Jouer en ligne');
@@ -337,8 +367,8 @@
     if (view === 'wait' && S) {
       if (S.host && !S.vs) h += inviteHtml();
       if (asking) h += '<div class="ol-stat ask" id="ol-stat"><b>' + esc(asking.name) + '</b> veut jouer avec vous.' + (camOn ? ' Votre caméra lui sera montrée.' : '') + '<div class="ol-two"><button type="button" class="tool-btn primary" data-a="yes">Accepter</button><button type="button" class="tool-btn" data-a="no">Refuser</button></div></div>';
-      else h += '<div class="ol-stat' + (msgErr ? ' err' : '') + '" id="ol-stat" role="status">' + esc(msg) + '</div>';
-      if (S.vs && !asking) h += '<div class="pg-hint">La partie démarre toute seule dès que ' + esc(S.vs) + ' touche « Jouer ». Aucun code à donner.</div><button type="button" class="tool-btn pg-add" data-a="nolonger">Pas de réponse ? Envoyer un lien</button>';
+      else h += '<div class="ol-stat' + (msgErr ? ' err' : '') + '" id="ol-stat" role="status">' + esc(msg) + (msgErr && diag ? '<small class="ol-diag">' + esc(diag) + '</small>' : '') + '</div>' + (msgErr ? '<button type="button" class="pg-go" style="margin-top:0" data-a="retry">Réessayer maintenant</button>' : '');
+      if (S.host && S.vs && !asking) h += '<div class="pg-hint">La partie démarre toute seule dès que ' + esc(S.vs) + ' touche « Jouer ». Aucun code à donner.</div><button type="button" class="tool-btn pg-add" data-a="nolonger">Pas de réponse ? Envoyer un lien</button>';
       h += '<div class="pg-label">Votre cible</div>' + (camOn && !camErr ? '<div class="ol-prev"><video id="ol-self" playsinline muted autoplay></video></div>' : '') +
         '<div class="pg-hint">' + (camErr ? esc(camErr) : 'Posez le téléphone sur un support stable, la cible entière à l\'image. Votre adversaire la verra pendant la partie. Pas de son. Le Wi-Fi est conseillé.') + '</div>' +
         '<button type="button" class="tool-btn pg-add" data-a="cam">' + (camOn ? 'Jouer sans montrer ma cible' : 'Montrer ma cible') + '</button>';
@@ -394,6 +424,7 @@
     else if (a === 'tosalon') { S.posted = true; draw(); window.PDCSalon.say('Je propose une partie en ' + S.opts.game + ', code ' + S.code).catch(function () { if (S) S.posted = false; draw(); toast('Message non envoyé'); }); }
     else if (a === 'resume') { if (P().busy()) toast('Terminez ou quittez d\'abord la partie en cours'); else resume(); }
     else if (a === 'yes' || a === 'no') answer(a === 'yes');
+    else if (a === 'retry') retry();
     else if (a === 'cam') toggleCam();
     else if (a === 'share') share();
   }
@@ -417,15 +448,18 @@
     if (!S) openHome(cleanCode(m[1]));
   }
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden || !S) return;
+    if (document.hidden) { hidAt = Date.now(); return; }
+    if (!S) return;
     wake(); if (camOn && (!cam || cam.getVideoTracks()[0].readyState === 'ended')) { cam = null; startCam(); }
-    if (!linked && !gone && peer) again(300);
+    if (!linked && !gone && hidAt && Date.now() - hidAt > 4000) { inAt = 0; refresh(); } else if (!linked && !gone && peer) again(300);
   });
+  window.addEventListener('online', function () { inAt = 0; refresh(); });
   // Quitter la page du résultat termine la liaison : une revanche ne doit pas rallumer la caméra de quelqu'un parti ailleurs.
   document.addEventListener('click', function (e) { if (S && S.fin && !inMatch && e.target.closest && e.target.closest('#bottom-nav button, [data-go]')) leave(); }, true);
   window.addEventListener('hashchange', fromLink);
   window.PDCOnline = {
-    host: function (key, vs) { return fromSalon(true, '', key, vs); }, join: function (code, key) { return fromSalon(false, code, key); },
+    host: function (key, vs) { return fromSalon(true, '', key, vs); }, join: function (code, key, vs) { return fromSalon(false, code, key, vs); },
+    accepted: function () { if (S && S.host && !linked && !S.yes) { S.yes = true; if (!msgErr) say(S.vs + ' a accepté. Liaison en cours…'); setTimeout(function () { if (!inAt) refresh(); }, 5000); } },
     findCode: findCode, openWith: function (code) { openHome(code); }, status: function () { return inMatch ? 'match' : (S ? (S.names ? 'fin' : 'wait') : ''); }, name: name, setName: function (n) { lset(K_NAME, cleanName(n)); }, game: function () { return opts().game; },
     changed: changed, mountBar: mountBar, rematch: rematch, leave: function () { leave(); hide(); }, showRemote: showRemote, changeCam: function () { if (S && cam) { stopCam(); startCam(); } }, camStream: function () { return S && camOn ? cam : null; } };
   function init() { var t = document.getElementById('home-online'); if (t) t.addEventListener('click', function () { openHome(''); }); note(); fromLink(); }
