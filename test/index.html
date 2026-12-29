@@ -114,7 +114,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
 
   .toolbar { display: flex; gap: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; justify-content: flex-start; margin-bottom: 12px; padding-bottom: 2px; }
   .toolbar::-webkit-scrollbar { display: none; }
-  #view-training > .top-bar { display: none; }
+  body.live-match #play-top { display: none; }
   .seg-mode { display: flex; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 3px; margin-bottom: 10px; }
   .seg-mode button { flex: 1; border: none; background: transparent; color: var(--ink-soft); font: inherit; font-weight: 600; font-size: 0.85rem; padding: 9px 4px; border-radius: 9px; cursor: pointer; }
   .seg-mode button.on { background: var(--cri); color: #fff; }
@@ -749,7 +749,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261229-1100-test">
+<meta name="pdc-build" content="20261229-1200-test">
 </head>
 <body>
 <nav class="bottom-nav" id="bottom-nav" aria-label="Navigation principale"><div class="bn-in">
@@ -891,7 +891,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   <!-- ===================== EN CLUB (Capital, Cricket, 501 tableau) ===================== -->
   <div class="view" id="view-training">
   <div class="top-bar">
-    <button class="icon-btn" data-go="drill">← Entraînement</button>
+    <button class="icon-btn" id="tr-back">← Retour</button>
     <div class="club-sub" style="margin:0;">En club</div>
     <span style="width:78px"></span>
   </div>
@@ -1116,6 +1116,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
 
   <!-- ===================== JOUER ===================== -->
   <div class="view" id="view-play">
+    <div class="top-bar" id="play-top"><button class="icon-btn" data-go="home">← Accueil</button><span></span><span style="width:78px"></span></div>
     <div id="p-root"></div>
     <div id="p-live" style="display:none;"></div>
   </div>
@@ -6254,7 +6255,8 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       return '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c1.9.8 3 2.7 3 5.6"/></svg>';
     }
     function renderHub() {
-      root.innerHTML = '<div class="dr-head"><div class="pg-eyebrow">Entraînement</div><h2 class="pg-title">Où t\'entraînes-tu ?</h2></div>' +
+      root.innerHTML = '<div class="dr-top"><button type="button" class="icon-btn" data-go="home">← Accueil</button><span></span><span></span></div>' +
+        '<div class="dr-head"><div class="pg-eyebrow">Entraînement</div><h2 class="pg-title">Où t\'entraînes-tu ?</h2></div>' +
         '<div class="home-tiles dr-hub">' +
         '<button type="button" class="home-tile t-green" data-act="screen" data-s="solo">' + tileSvg('solo') + '<b>Entraînement seul</b><span>Exercices avec suivi de tes résultats</span></button>' +
         '<button type="button" class="home-tile t-blue" data-act="screen" data-s="club">' + tileSvg('club') + '<b>En club</b><span>Capital, Cricket, 501 tableau, doubles à deux</span></button></div>' +
@@ -6698,7 +6700,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   (function(){
     var VIEWS = ['home', 'play', 'training', 'tournament', 'drill', 'records', 'players'];
     var VIEW_KEY = 'pdc_view', RESUME_MS = 2 * 60 * 60 * 1000;
-    var current = 'home', lastTouch = 0;
+    var current = 'home', from = 'drill', lastTouch = 0;
     function saveView() { try { localStorage.setItem(VIEW_KEY, JSON.stringify({ v: current, t: Date.now() })); } catch(e) {} }
     function syncBody() { document.body.classList.toggle('live-match', (current === 'tournament' && Tournoi.isLive()) || (current === 'play' && Play.isLive())); }
     function refreshHome() {
@@ -6710,6 +6712,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     function openPanel(pid, tid) { var p = document.getElementById(pid); if (p && p.style.display === 'none') document.getElementById(tid).click(); }
     function show(v) {
       if (VIEWS.indexOf(v) < 0) v = 'home';
+      if (v === 'training' && current !== 'training') from = current === 'play' ? 'play' : 'drill';
       current = v;
       VIEWS.forEach(function(x){ document.getElementById('view-' + x).classList.toggle('active', x === v); });
       Tournoi.setView(v);
@@ -6722,7 +6725,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       syncBody(); saveView(); markNav(v);
       try { window.scrollTo(0, 0); } catch(e) {}
     }
-    window.PDCNav = { show: show };
+    window.PDCNav = { show: show, current: function(){ return current; }, from: function(){ return from; } };   // COPIE DE TEST : utilisés par retour.js
     window.PDCPlay = Play; window.PDCRoster = PlayerRoster; window.PDCToast = Records.toast;   // COPIE DE TEST : utilisés par enligne.js
     window.PDCSpeak = Sound.speak;   // COPIE DE TEST : annonce de l'essai libre de la caméra
     Tournoi.onLive = syncBody; Play.onLive = syncBody;
@@ -7196,5 +7199,6 @@ button.ol-code { display: block; width: 100%; padding: 10px; border: 1px dashed 
 <script src="enligne.js"></script>
 <script src="salon.js"></script>
 <script src="menu3d.js"></script>
+<script src="retour.js"></script>
 </body>
 </html>
