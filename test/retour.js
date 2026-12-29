@@ -32,7 +32,7 @@
   function toast(t) { if (window.PDCToast) window.PDCToast(t); }
 
   function back() {
-    if (cam()) { window.PDCCamera.close(); return; }
+    if (cam()) { window.PDCCamera.back(); return; }
     var pt = $('#pt-ov.show'), v = nav.current();
     if (pt) { $('#pt-skip').click(); return; }   // passe la photo : la partie continue
     if ($('#pt-panel.show')) { $('#pt-close').click(); return; }
