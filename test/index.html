@@ -545,6 +545,10 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
   #app-header img { border-radius: 50% !important; }
   #app-header h1 { font-size: 1.12rem; font-weight: 800; letter-spacing: 0; }
   #app-header .club-sub { text-transform: uppercase; letter-spacing: .14em; font-size: 0.62rem; }
+  #app-header .club-sub.maj { text-transform: none; letter-spacing: 0 !important; font-size: 0.72rem; font-weight: 700; color: #ffc65a !important; white-space: normal !important; }
+  #app-version { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 3px 6px; border-radius: 8px; background: #ffc65a; color: #1a1405; font-size: 0.8rem; line-height: 1; font-weight: 800; text-shadow: none; }
+  #app-header h1 { white-space: nowrap; }
+  @media (max-width: 350px) { #app-header h1 { font-size: 1.05rem !important; } }
   .hdr-btn { grid-row: 1 / span 2; grid-column: 3; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 1rem; cursor: pointer; }
   .bottom-nav { background: var(--glass); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-top: 1px solid var(--line); }
   .bottom-nav .bn-in { max-width: 640px; }
@@ -767,7 +771,8 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261230-1400-test">
+<meta name="pdc-build" content="voir-version.js">
+<script src="version.js"></script>
 </head>
 <body>
 <script src="ouverture.js"></script>
@@ -7258,7 +7263,7 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
 
 <script>
 // Mise à jour automatique (V20) : l'application compare elle-même sa version à celle publiée sur GitHub.
-// Elle ne dépend plus d'un changement de sw.js : une simple mise à jour d'index.html est détectée à l'ouverture
+// Le numéro est dans version.js : son changement est détecté à l'ouverture
 // et au retour sur l'application, puis la page se recharge (jamais en plein match : on attend la fin).
 (function(){
   var meta = document.querySelector('meta[name="pdc-build"]'), cur = meta ? meta.getAttribute('content') : '';
@@ -7281,9 +7286,9 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
   function check(force) {
     if (!force && Date.now() - last < 30000) return;
     last = Date.now();
-    fetch('index.html', { cache: 'no-store' }).then(function(r){ return r.ok ? r.text() : ''; }).then(function(t){
-      var m = /name="pdc-build" content="([^"]+)"/.exec(t);
-      if (m && m[1] !== cur) apply(m[1]);
+    fetch('version.js', { cache: 'no-store' }).then(function(r){ return r.ok ? r.text() : ''; }).then(function(t){
+      var m = /PDC_VERSION = '(\d+)'/.exec(t);
+      if (m && 'test-' + m[1] !== cur) { window.pdcVersionPublished(m[1]); apply('test-' + m[1]); }
     }).catch(function(){});
   }
   window.addEventListener('load', function(){ setTimeout(function(){ check(true); }, 1500); });
