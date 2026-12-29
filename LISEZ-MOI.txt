@@ -8,6 +8,8 @@ Contenu du dossier
   config.js             adresse de la base commune des scores (déjà renseignée pour le club)
   firebase-rules.json   règles de sécurité à coller dans Firebase (à republier à chaque nouvelle version qui le demande)
   GUIDE-SYNCHRONISATION.txt   marche à suivre pour partager les scores entre tous les téléphones
+  config-enligne.js     réglages de la partie en ligne, des salons et des essais de la caméra
+  *.js, relief3d.css    menu 3D, graphiques, caméra, partie en ligne, salons (fabriqués depuis test/, voir outils/BASCULE.txt)
   icons/                icônes de l'application
   fonts/                polices Outfit et DM Sans hébergées localement
 

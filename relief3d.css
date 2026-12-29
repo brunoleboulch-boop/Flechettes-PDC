@@ -1,0 +1,121 @@
+/* Style en relief à l'intérieur des rubriques et des parties, assorti au menu 3D (menu3d.js).
+   Tout dépend de la classe « m3-look » posée sur <html> : avec le « Menu classique », rien de ce fichier ne s'applique.
+   Le relief est dessiné par des ombres pleines (le côté droit et le dessous du bloc) : les textes restent nets et la saisie immédiate. */
+html.m3-look {
+  --m3-e: #0c2340;                       /* côté des blocs */
+  --m3-t1: #90a4b9; --m3-t2: #3a4c60;    /* côté des lettres claires */
+  --m3-g1: #b07a1e; --m3-g2: #573904;    /* côté des chiffres dorés */
+  --m3-gloss: linear-gradient(160deg, rgba(255,255,255,.17), rgba(255,255,255,0) 44%, rgba(0,0,0,.2));
+  --m3-rim: inset 0 0 0 1.5px rgba(255,255,255,.2);
+}
+html.m3-look[data-theme="light"] {
+  --m3-e: #a8987a; --m3-t1: #c9bda3; --m3-t2: #a8987a; --m3-g1: #7d5512; --m3-g2: #54380a;
+  --m3-gloss: linear-gradient(160deg, rgba(255,255,255,.55), rgba(255,255,255,0) 44%, rgba(0,0,0,.07));
+  --m3-rim: inset 0 0 0 1.5px rgba(255,255,255,.75);
+}
+
+/* ---- Grands panneaux ---- */
+html.m3-look :is(.card, .snd-card, .pt-card, .ol-stat, .res-card, .player-card, .tm-card, .pg-resume, .cm-ecard) {
+  border-radius: 8px; border-color: transparent; background-image: var(--m3-gloss);
+  box-shadow: var(--m3-rim), 1px 1px 0 var(--m3-e), 2px 2px 0 var(--m3-e), 3px 3px 0 var(--m3-e), 4px 4px 0 var(--m3-e), 5px 5px 0 var(--m3-e), 6px 6px 0 var(--m3-e), 10px 14px 18px -4px rgba(0,0,0,.5);
+}
+html.m3-look .card { background-color: #14304c; }
+html.m3-look[data-theme="light"] .card { background-color: #fff; }
+html.m3-look .players-strip { padding: 2px 8px 10px 2px; }
+html.m3-look #panel-x501table .player-card.active-turn { background-color: #4b3a16; box-shadow: 0 0 0 3px var(--gold), 4px 4px 0 3px var(--m3-g2), 7px 7px 0 3px var(--m3-g2); }
+html.m3-look[data-theme="light"] #panel-x501table .player-card.active-turn { background-color: #fbeccb; }
+
+/* ---- Boutons et choix : touches épaisses qui s'enfoncent ---- */
+html.m3-look :is(button.tool-btn, .opt, .dr-row, .dr-chip, .score-mode-card, .game-tab, .hero-btn, .pg-go, .mult-btn, .num-btn, .tm-k, .tm-back, .tm-bull-b, .tm-undo-end, .tm-v, .tm-tab, .tm-quit, .tm-snd, .cm-btn, .cm-dart:not(.none), .numpad button, .sl-p, .t-match, button.ol-code) {
+  --s: var(--m3-e); border-radius: 7px; border-color: transparent; background-image: var(--m3-gloss);
+  box-shadow: var(--m3-rim), 1px 1px 0 var(--s), 2px 2px 0 var(--s), 3px 3px 0 var(--s), 4px 4px 0 var(--s);
+}
+html.m3-look :is(button.tool-btn, .opt, .dr-row, .dr-chip, .score-mode-card, .game-tab, .hero-btn, .pg-go, .mult-btn, .num-btn, .tm-k, .tm-back, .tm-bull-b, .tm-undo-end, .tm-v, .cm-btn, .cm-dart, button.ol-code, .numpad button):active:not(:disabled) {
+  transform: translate(3px, 3px); box-shadow: var(--m3-rim), 1px 1px 0 var(--s);
+}
+html.m3-look :is(.opt, .dr-row, .score-mode-card, .num-btn, .mult-btn, .tm-k, .tm-back, .tm-bull-b, .tm-undo-end, .tm-v, .tm-tab, .game-tab, .sl-p, .t-match) { background-color: #1b3d60; }
+html.m3-look[data-theme="light"] :is(.opt, .dr-row, .score-mode-card, .num-btn, .mult-btn, .tm-k, .tm-back, .tm-bull-b, .tm-undo-end, .tm-v, .tm-tab, .game-tab, .sl-p, .t-match) { background-color: #fffaf0; }
+html.m3-look :is(.tm-quit, .tm-snd) { background-color: var(--surface-2); color: var(--ink); }
+/* dorés : action principale ou choix en cours */
+html.m3-look :is(button.tool-btn.primary, .opt.on, .dr-chip.on, .score-mode-card.selected, .hero-btn, .pg-go, .tm-k.ok, .tm-tab.on, .numpad .np-ok, .cm-btn.on, .cm-main) {
+  --s: #7c5310; background-color: #e3a530; color: #1b1408;
+}
+html.m3-look :is(.opt.on b, .opt.on span, .dr-chip.on small) { color: #1b1408; }
+html.m3-look :is(.pg-go, .hero-btn) { box-shadow: var(--m3-rim), 1px 1px 0 var(--s), 2px 2px 0 var(--s), 3px 3px 0 var(--s), 4px 4px 0 var(--s), 5px 5px 0 var(--s), 6px 6px 0 var(--s), 10px 14px 18px -4px rgba(0,0,0,.5); }
+html.m3-look .dr-seance { --s: #7c5310; }
+html.m3-look .game-tab.active { --s: rgba(0,0,0,1); background-color: var(--gc); color: #fff; }
+html.m3-look :is(#cap-validate, #ct-validate):not(.done) { --s: #0a5a3c; background-color: #128a5e; }
+html.m3-look .t-match.playable { --s: #7c5310; border-color: var(--gold); }
+html.m3-look :is(.tm-v.bust, .tm-v.bad) { background-color: var(--bust-bg); } html.m3-look .tm-v.win { background-color: var(--win-bg); }
+html.m3-look .tm-v.editing { box-shadow: 0 0 0 3px var(--gold); }
+html.m3-look :is(.toolbar, .game-tabs) { padding: 2px 6px 7px 2px; }
+html.m3-look :is(.opt-grid, .dr-rows, .dr-choices) { gap: 12px; padding-right: 4px; }
+html.m3-look :is(.opt, .dr-row, .dr-chip, button.tool-btn, .pg-go, .t-match):focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+
+/* ---- Champs et rails : creusés dans le panneau ---- */
+html.m3-look :is(.text-field, .score-input, .turn-input) { border-radius: 6px; }
+html.m3-look .text-field { box-shadow: inset 0 4px 7px rgba(0,0,0,.38), inset 0 -1px 0 rgba(255,255,255,.13); }
+html.m3-look[data-theme="light"] .text-field { box-shadow: inset 0 3px 6px rgba(0,0,0,.16); }
+html.m3-look :is(.seg-mode, .dr-tabs) { border-radius: 8px; box-shadow: inset 0 4px 7px rgba(0,0,0,.4); }
+html.m3-look :is(.seg-mode, .dr-tabs) button { border-radius: 6px; }
+html.m3-look :is(.seg-mode, .dr-tabs) button.on { background-image: var(--m3-gloss); box-shadow: var(--m3-rim), 0 3px 0 #7c5310; }
+html.m3-look .switch { box-shadow: inset 0 3px 5px rgba(0,0,0,.4); } html.m3-look .switch .knob { box-shadow: 0 2px 0 #9aa5b1, 0 4px 5px rgba(0,0,0,.4); }
+html.m3-look .dr-bar { height: 14px; box-shadow: inset 0 3px 5px rgba(0,0,0,.45); } html.m3-look .dr-bar i { background-image: linear-gradient(rgba(255,255,255,.4), rgba(255,255,255,0) 45%, rgba(0,0,0,.25)); }
+
+/* ---- Choix « Entraînement seul / En club » : panneaux du menu ---- */
+html.m3-look .dr-hub { gap: 18px; padding-right: 8px; }
+html.m3-look .dr-hub .home-tile { --c: #4c5f76; min-height: 190px; padding: 20px 16px; justify-content: flex-end; overflow: visible; border: 0; border-radius: 3px; color: #fff; background: linear-gradient(160deg, rgba(255,255,255,.2), rgba(255,255,255,0) 42%, rgba(0,0,0,.22)), var(--c);
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.28), 1px 1px 0 var(--s), 2px 2px 0 var(--s), 3px 3px 0 var(--s), 4px 4px 0 var(--s), 5px 5px 0 var(--s), 6px 6px 0 var(--s), 7px 7px 0 var(--s), 8px 8px 0 var(--s), 14px 18px 20px -4px rgba(0,0,0,.6); }
+html.m3-look .dr-hub .t-green { --c: #0e7a53; --s: #063d29; } html.m3-look .dr-hub .t-blue { --c: #1f66a0; --s: #0d3252; }
+html.m3-look .dr-hub .home-tile:active { transform: translate(6px, 6px); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.28), 2px 2px 0 var(--s); }
+html.m3-look .dr-hub .home-tile svg { width: 52px; height: 52px; margin: 0 0 auto; filter: drop-shadow(1px 1px 0 rgba(0,0,0,.45)) drop-shadow(1px 1px 0 rgba(0,0,0,.45)) drop-shadow(1px 1px 0 rgba(0,0,0,.45)); }
+html.m3-look .dr-hub .home-tile b { font-size: 1.28rem; line-height: 1.1; } html.m3-look .dr-hub .home-tile span { font-size: .78rem; color: rgba(255,255,255,.92); }
+
+/* ---- Tableaux ---- */
+html.m3-look .table-scroll { border-radius: 6px; box-shadow: 1px 1px 0 var(--m3-e), 2px 2px 0 var(--m3-e), 3px 3px 0 var(--m3-e), 4px 4px 0 var(--m3-e), 5px 5px 0 var(--m3-e); margin-right: 5px; }
+html.m3-look .ct-cell input { border-radius: 6px; box-shadow: inset 0 3px 5px rgba(0,0,0,.35); }
+
+/* ---- Titres et chiffres en volume ---- */
+html.m3-look :is(.pg-title, .t-champ-name, .winner-block .wname) { text-shadow: 1px 1px 0 var(--m3-t1), 2px 2px 0 var(--m3-t2), 3px 3px 0 var(--m3-t2), 5px 7px 9px rgba(0,0,0,.35); }
+html.m3-look :is(.dr-score b, .pg-score, .dr-ctx-main > div:first-child b, .cm-pl.on span) { text-shadow: 1px 1px 0 var(--m3-g1), 2px 2px 0 var(--m3-g2), 3px 3px 0 var(--m3-g2), 5px 7px 9px rgba(0,0,0,.35); }
+html.m3-look .dr-score b { font-size: 4.6rem; display: inline-block; }
+html.m3-look :is(.player-total, .ct-table tr.ct-points td:not(.label-col), .cm-pl span) { text-shadow: 1px 1px 0 var(--m3-g2), 2px 2px 0 var(--m3-g2); }
+html.m3-look .player-total { font-size: 2.1rem; line-height: 1.1; color: #ffc65a; } html.m3-look[data-theme="light"] .player-total { color: var(--accent); text-shadow: none; }
+html.m3-look #panel-x501table .player-total { font-size: 2.6rem; }
+html.m3-look .ct-table tr.ct-points td:not(.label-col) { font-size: 2.1rem; line-height: 1.15; color: #ffc65a; } html.m3-look[data-theme="light"] .ct-table tr.ct-points td:not(.label-col) { color: var(--accent); text-shadow: none; }
+
+/* ---- Écran de match : deux blocs de score, celui du joueur qui lance sort de l'écran ---- */
+html.m3-look .tm-cards { gap: 14px; padding: 4px 8px 10px 4px; } html.m3-look :is(.tm-cards.n3, .tm-cards.n4) { gap: 11px; }
+html.m3-look .tm-card { background-color: #1a3957; transition: transform .2s; } html.m3-look[data-theme="light"] .tm-card { background-color: #fff; }
+html.m3-look .tm-card.turn { background-color: #14304c; transform: translate(-2px, -2px); box-shadow: 0 0 0 3px var(--gold), 1px 1px 0 3px #7c5310, 2px 2px 0 3px #7c5310, 3px 3px 0 3px #7c5310, 4px 4px 0 3px #7c5310, 5px 5px 0 3px #7c5310, 6px 6px 0 3px #7c5310, 7px 7px 0 3px #7c5310, 12px 16px 18px -2px rgba(0,0,0,.55); }
+html.m3-look[data-theme="light"] .tm-card.turn { background-color: #fff6df; }
+html.m3-look .tm-card.won { background-color: #0e5f42; }
+html.m3-look .tm-rem { font-family: var(--font-head); font-weight: 800; font-size: 4.9rem; line-height: 1.02; letter-spacing: -.01em; font-variant-numeric: tabular-nums; color: #dfe8f1;
+  text-shadow: 1px 1px 0 #8798aa, 2px 2px 0 #64788c, 3px 3px 0 #405368, 4px 4px 0 #405368, 6px 9px 10px rgba(0,0,0,.45); }
+html.m3-look .tm-card.turn .tm-rem { color: #ffc65a; text-shadow: 1px 1px 0 #c08a28, 2px 2px 0 #9a6a16, 3px 3px 0 #6b470b, 4px 4px 0 #6b470b, 5px 5px 0 #6b470b, 7px 10px 10px rgba(0,0,0,.45); }
+html.m3-look[data-theme="light"] .tm-rem { color: #3a352b; text-shadow: 1px 1px 0 #b9ab8c, 2px 2px 0 #b9ab8c, 3px 3px 0 #a8987a, 4px 4px 0 #a8987a; }
+html.m3-look[data-theme="light"] .tm-card.turn .tm-rem { color: #a8700f; text-shadow: 1px 1px 0 #6b470b, 2px 2px 0 #6b470b, 3px 3px 0 #54380a, 4px 4px 0 #54380a; }
+html.m3-look .tm-cards.n3 .tm-rem { font-size: 2.7rem; } html.m3-look .tm-cards.n4 .tm-rem { font-size: 3rem; }
+html.m3-look :is(.tm-screen.net) .tm-rem { font-size: 3rem; }
+html.m3-look .tm-cell { border-radius: 7px; box-shadow: inset 0 5px 9px rgba(0,0,0,.42); font-family: var(--font-head); font-weight: 800; text-shadow: 1px 1px 0 var(--m3-t1), 2px 2px 0 var(--m3-t2), 3px 3px 0 var(--m3-t2); } html.m3-look .tm-cell .ph { text-shadow: none; font-family: var(--font-body); }
+html.m3-look .tm-k { font-family: var(--font-head); font-weight: 800; } html.m3-look .tm-k.alt { color: var(--ink); }
+html.m3-look .tm-keys { gap: 10px; padding: 0 5px 5px 0; } html.m3-look .tm-hist { gap: 9px; padding: 1px 5px 6px 1px; } html.m3-look .tm-entry { gap: 12px; padding-right: 5px; padding-bottom: 4px; }
+html.m3-look .numpad { gap: 10px; padding-right: 12px; } html.m3-look .numpad button { background-color: var(--surface-2); } html.m3-look .numpad .np-ok { background-color: #e3a530; }
+html.m3-look .tm-fx { color: #ffc65a; text-shadow: 1px 1px 0 #c08a28, 3px 3px 0 #9a6a16, 5px 5px 0 #6b470b, 7px 7px 0 #6b470b, 9px 9px 0 #6b470b, 14px 20px 22px rgba(0,0,0,.6); }
+html.m3-look .tm-fx.bust { color: #ff8a7a; text-shadow: 1px 1px 0 #a8382a, 3px 3px 0 #7c2418, 5px 5px 0 #7c2418, 12px 16px 20px rgba(0,0,0,.6); } html.m3-look .tm-fx.win { color: #4ade9a; text-shadow: 1px 1px 0 #12805a, 3px 3px 0 #0a5a3c, 5px 5px 0 #0a5a3c, 12px 16px 20px rgba(0,0,0,.6); }
+@media (max-height: 700px) { html.m3-look .tm-rem { font-size: 3.1rem; } html.m3-look .tm-keys { gap: 7px; } }
+
+/* Un score qui change bascule comme le volet d'un tableau d'affichage */
+@media (prefers-reduced-motion: no-preference) {
+  html.m3-look .m3-flip { animation: m3flip .42s cubic-bezier(.2,.8,.3,1.2); }
+  @keyframes m3flip { from { transform: perspective(420px) rotateX(-88deg); } to { transform: perspective(420px) rotateX(0); } }
+  html.m3-look .view.active { animation: m3in .3s cubic-bezier(.2,.8,.3,1); }
+  @keyframes m3in { from { opacity: 0; } to { opacity: 1; } }
+}
+
+/* Couleurs qui ont un sens (gagnant, erreur, doute, envie de jouer) : le relief ne doit pas les effacer */
+html.m3-look .mult-btn.active { --s: #7c5310; background-color: #e3a530 !important; color: #1b1408 !important; }
+html.m3-look :is(.sl-p.want, .res-card.win, .ol-stat.ask, .pg-resume) { border-color: var(--gold); }
+html.m3-look .ol-stat.err { border-color: var(--bust); }
+html.m3-look .player-card.finished { border-color: var(--win); }
+html.m3-look .cm-dart:not(.none) { border-color: #2e7d4f; } html.m3-look .cm-dart.doubt:not(.none) { border-color: #ff9100; }

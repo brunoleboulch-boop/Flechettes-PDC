@@ -1,0 +1,21 @@
+PASSER LA VERSION TEST DANS L'APPLICATION PRINCIPALE
+====================================================
+
+Seulement avec l'accord explicite de Bruno pour la bascule.
+
+1. Partir de la dernière version de main, puis fabriquer l'application :
+     python3 outils/bascule.py --version V21.0
+   Le script lit test/ et écrit à la racine. Il ne touche ni à test/, ni à config.js (base des scores), ni au manifeste, ni aux icônes.
+   S'il ne reconnaît plus un texte de test/, il s'arrête sans rien écrire et dit lequel.
+2. Si test/ a changé depuis la préparation, relancer le script : la demande de fusion se met à jour.
+3. Fusionner hors soirée. Rien n'est à publier dans Firebase : les règles en place conviennent déjà.
+
+Sur les téléphones
+  - L'application déjà installée garde son icône et son nom. Elle se met à jour seule à l'ouverture, jamais pendant un match.
+  - Records, joueurs, tournoi et parties en cours restent en place. Tout le monde passe au thème sombre.
+  - Les scores faits dans la version test n'entrent pas dans les records du club.
+  - Vidéo : chaque volée lue par la caméra est à valider, car un record envoyé ne s'efface pas depuis l'application.
+
+Revenir à l'ancienne version
+  Sur la demande de fusion de la bascule, dans GitHub : bouton « Revert », puis fusionner. Les téléphones reviennent à V20.6 à l'ouverture
+  suivante, une fois la page publiée. Les records et tournois restent en place.

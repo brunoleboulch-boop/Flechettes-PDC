@@ -1,6 +1,14 @@
 HISTORIQUE DES VERSIONS - Application Fléchettes PDC
 ====================================================
 
+V21.0 (bascule de la version test)
+  - Menu d'accueil, rubriques et scores en 3D ; « Classique », en bas à droite, remet l'ancien style. Thème sombre pour tous.
+  - Tournois en doublette, équipes tirées au sort ou choisies, aussi dans les tournois partagés entre téléphones.
+  - Partie en ligne à distance, salon commun et salons privés, notifications pour ceux qui les acceptent.
+  - Lecture vidéo des lancers, en essai : chaque volée lue est à valider. La saisie classique reste disponible partout.
+  - Graphiques des points par volée, bouton Retour d'Android écran par écran, QR code pour partager l'application.
+  - Règles Firebase : firebase-rules.json contient maintenant aussi les salons. Rien à republier si elles sont déjà en place.
+
 V20.6 (décembre 2026)
   - Tournoi partagé : quand un tournoi est lancé sur un autre téléphone alors que ce téléphone garde un ancien tournoi (en cours ou
     terminé), l'accueil affiche maintenant « Un tournoi est en cours sur un autre téléphone : rejoindre ». Avant, il n'affichait que
