@@ -2,8 +2,9 @@
    Service worker — Fléchettes PDC
    Stratégie : on sert immédiatement ce qui est en cache (démarrage instantané, même sans réseau),
    et on met à jour le cache en arrière-plan. Une nouvelle version s'affiche donc au lancement suivant.
-   Pour forcer un nettoyage complet après une grosse modification, augmentez CACHE_VERSION. */
-const CACHE_VERSION = 'pdc-test-V20.6T44-20261230';
+   Pour forcer un nettoyage complet après une grosse modification, augmentez le numéro dans version.js. */
+importScripts('version.js');
+const CACHE_VERSION = 'pdc-test-V' + self.PDC_VERSION;
 
 // Modèle entraîné (7 Mo) : gardé d'une version à l'autre. Un nouveau modèle porte un nouveau nom de fichier.
 const CACHE_MODELE = 'pdc-modele-test-1';
@@ -13,6 +14,7 @@ const PRECACHE = [
   './index.html',
   './manifest.webmanifest',
   './config.js',
+  './version.js',
   './graphiques.js',
   './vision.js',
   './modele.js',
@@ -63,6 +65,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (req.cache === 'no-store') return;   // la page demande le numéro publié : jamais la copie du téléphone
   if (url.pathname.includes('/test/modele/')) {
     event.respondWith(caches.open(CACHE_MODELE).then(async (cache) => {
       const cached = await cache.match(req, { ignoreSearch: true });
