@@ -27,12 +27,13 @@
     '.m3-bar button { font: inherit; font-size: .82rem; font-weight: 700; min-width: 48px; min-height: 48px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; } .m3-bar .m3-z { font-size: 1.4rem; padding: 0; }' +
     '#view-home:not(.m3-on) .m3-z { display: none; } #view-home:not(.m3-on) .m3-bar { justify-content: flex-end; margin-top: 0; }' +
     '#view-home.m3-on .m3-stage { display: block; } #view-home.m3-on > .hero, #view-home.m3-on > .home-tiles, #view-home.m3-on > .toolbar { display: none; }' +
-    '.m3-small, .m3-cap { display: none; } html.m3-gl.m3-look .m3-small { display: block; height: 262px; margin: 0 0 10px; border-radius: 18px; touch-action: pan-y; } html.m3-gl.m3-look .m3-src { display: none !important; }' +
+    '.m3-small, .m3-cap { display: none; } html.m3-gl.m3-look .m3-small { display: block; height: 290px; margin: 0 0 10px; border-radius: 18px; touch-action: pan-y; } html.m3-gl.m3-look .m3-src { display: none !important; }' +
     'html.m3-gl.m3-look .m3-cap { display: flex; align-items: center; gap: 14px; min-height: 60px; margin: 0 5px 18px 0; } .m3-cap > div { flex: 1; min-width: 0; } .m3-cap b { display: block; font-family: var(--font-head); font-weight: 800; font-size: 1.2rem; line-height: 1.15; } .m3-cap small { display: block; margin-top: 3px; font-size: .82rem; line-height: 1.35; color: var(--ink-soft); } .m3-cap button { flex: none; min-height: 48px; } .m3-cap button[hidden] { display: none; }' +
+    '@media (min-width: 700px) { #view-home.m3-on { max-width: 1000px; } html.m3-gl.m3-look .dr-wrap:has(.m3-small) { max-width: 900px; } html.m3-gl.m3-look #view-play:has(.m3-small), html.m3-gl.m3-look #records-panel { max-width: 760px !important; } ' + L + '.bottom-nav .bn-in { max-width: min(94vw, 900px); gap: 34px; } ' + L + '.bottom-nav button, ' + L + '.bottom-nav button.on { font-size: .92rem; } }' +
     'html.m3-gl.m3-look .m3-only > .m3-cap ~ * { display: none !important; }' +
     // Bandeau du haut et barre du bas : les blocs sont peints dans une image derrière les vrais textes et boutons.
     '.m3-back { display: none; } ' + L + '.m3-back { display: block; position: absolute; left: 0; top: 0; z-index: -1; pointer-events: none; }' +
-    L + '#app-header { box-sizing: border-box; grid-template-columns: 48px 1fr auto; column-gap: 14px; align-content: start; height: calc(env(safe-area-inset-top, 0px) + 90px); padding: calc(env(safe-area-inset-top, 0px) + 15px) 27px 0; background: radial-gradient(80% 130% at 50% 0%, #1b4065 0%, #0d2239 60%, #081422 100%); border-bottom: 0; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 8px 18px -8px rgba(0,0,0,.75); }' +
+    L + '#app-header { box-sizing: border-box; margin-left: calc(50% - var(--m3w, 100vw) / 2); margin-right: calc(50% - var(--m3w, 100vw) / 2); grid-template-columns: 48px 1fr auto; column-gap: 14px; align-content: start; height: calc(env(safe-area-inset-top, 0px) + 90px); padding: calc(env(safe-area-inset-top, 0px) + 15px) 27px 0; background: radial-gradient(80% 130% at 50% 0%, #1b4065 0%, #0d2239 60%, #081422 100%); border-bottom: 0; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 8px 18px -8px rgba(0,0,0,.75); }' +
     L + '#app-header img { width: 46px !important; height: 46px !important; box-sizing: border-box; border: 2px solid #f0b94a !important; box-shadow: 1px 0 0 #c98f2c, 2px 0 0 #8f641a, 3px 0 0 #c98f2c, 4px 1px 0 #8f641a, 5px 1px 0 #6d4a10, 8px 5px 8px rgba(0,0,0,.45); cursor: pointer; }' +
     L + '#app-header img.spin { animation: m3spin .9s cubic-bezier(.3,.1,.2,1); } @keyframes m3spin { from { transform: rotateY(-360deg); } to { transform: rotateY(0); } }' +
     L + '#app-header h1 { font-size: 1.28rem; color: #fff; text-shadow: 0 1px 0 #7f93a8, 0 2px 0 #5c7086, 0 3px 0 #2a3b4d, 0 5px 6px rgba(0,0,0,.45); } ' + L + '#app-header h1 .gold { color: #ffc65a; text-shadow: 0 1px 0 #b07a1e, 0 2px 0 #8a5c12, 0 3px 0 #4d3206, 0 5px 6px rgba(0,0,0,.45); }' +
@@ -82,7 +83,7 @@
   // Une roue : ses panneaux, son rayon, sa position. arc = quatre choix ou moins, en éventail, sans boucler.
   function makeWheel(st, list, small) {
     var n = list.length, arc = n < 5, step = arc ? 50 : 360 / n;
-    var w = { stage: st, cards: list, N: n, STEP: step, R: Math.max(430, (W + 25) / 2 / Math.sin(step / 2 * RAD)), arc: arc, small: small, rot: 0, rotTo: 0, zoom: Z_START, zoomTo: Z_START, user: false };
+    var w = { stage: st, cards: list, N: n, STEP: step, R: Math.max(540, (W + 25) / 2 / Math.sin(step / 2 * RAD)), arc: arc, small: small, per: n < 8 ? 2.7 : 2.1, rot: 0, rotTo: 0, zoom: Z_START, zoomTo: Z_START, user: false };
     list.forEach(function (c) {
       c.key.addEventListener('focus', function () { if (wheel !== w) return; focused = c.key.matches(':focus-visible') ? c.i : -1; toFront(c.i); });
       c.key.addEventListener('blur', function () { focused = -1; wake(); });
@@ -249,24 +250,65 @@
   }
   var rot = 0, rotTo = 0, zoom = Z_START, zoomTo = Z_START, sw = 0, sh = 0, mag = 1, raf = 0, last = 0, drag = null, opening = false;
   function front() { var i = Math.round(-rotTo / STEP); return wheel.arc ? clamp(i, 0, N - 1) : ((i % N) + N) % N; }
+  // ---------- Cadrage ----------
+  function rim() { return wheel.small ? R + 170 : BOARD * R / R0; }   // rayon du socle
+  // Contour de toute la scène (panneaux dans toutes les positions, et socle) : x et y à l'écran avant décalage, et agrandissement dû à la perspective
+  function outline(k, t, P) {
+    var st = Math.sin(t * RAD), ct = Math.cos(t * RAD), l = t * 0.45 * RAD, B = rim(), out = [];
+    function add(x, y, z) { var g = P / (P - (-y * st + z * ct) * k); out.push([Math.abs(x * k * g), (y * ct + z * st) * k, g]); }
+    for (var a = 0; a < 360; a += 15) {
+      var s = Math.sin(a * RAD), c = Math.cos(a * RAD), q = 38 * s * RAD;
+      add(B * s, 0, B * c); add(B * s, 60, B * c);
+      [-W / 2, W / 2].forEach(function (x) { [0, -H].forEach(function (y) { var z = y * Math.sin(l); add(R * s + x * Math.cos(q) + z * Math.sin(q), y * Math.cos(l), R * c - x * Math.sin(q) + z * Math.cos(q)); }); });
+    }
+    return out;
+  }
+  function span(o, oy) { var lo = 1e9, hi = -1e9, x = 0; o.forEach(function (p) { var y = (p[1] + oy) * p[2]; lo = Math.min(lo, y); hi = Math.max(hi, y); x = Math.max(x, p[0]); }); return { lo: lo, hi: hi, x: x }; }
+  function centre(o) { var oy = 0, n, b; for (n = 0; n < 5; n++) { b = span(o, oy); oy -= (b.lo + b.hi) / 2; } return oy; }
+  // Point de vue pour un agrandissement donné. Petite roue : 0 = toute la roue tient dans le cadre, 1 = le panneau de devant le remplit.
+  function view3(zoom) {
+    var w = clamp(zoom, 0, 1), k, t, P, oy = 0, f, n, title = false;
+    function py(y, z) { var st = Math.sin(t * RAD), ct = Math.cos(t * RAD); return ((y * ct + z * st) * k + oy) * P / (P - (-y * st + z * ct) * k); }
+    if (wheel.small) {
+      k = wheel.k0 * Math.pow(wheel.k1 / wheel.k0, zoom); t = mix(wheel.t0, 8, w); P = wheel.per * k * R;
+      var all = centre(outline(k, t, P)); f = P / (P - R * Math.cos(t * RAD) * k);
+      for (n = 0; n < 3; n++) oy -= (py(-H, R) + py(0, R + 30)) / 2 / f;
+      oy = mix(all, oy, w);
+    } else {
+      var fit = Math.min(sw / 380, sh / 440); k = K0 * Math.pow(K1 / K0, zoom) * fit; t = mix(sh > sw * (sw < 600 ? 1.3 : 1) ? 50 : 40, 5, w); P = PERSP * Math.max(1, fit); f = P / (P - R * Math.cos(t * RAD) * k);
+      for (n = 0; n < 3; n++) oy -= (mix(py(-H, -R), py(-H, R), w) + mix(py(0, R + 200), py(0, R), w)) / 2 / f;   // centre la vue
+      title = sh > sw * 1.35; if (title) oy += 26 / f;   // laisse la place au titre
+    }
+    return { k: k, t: t, P: P, oy: oy, f: f, title: title };
+  }
+  // À chaque changement de taille ou d'orientation : jusqu'où réduire pour que tout tienne, et à quel agrandissement ouvrir.
+  function frame() {
+    var o, b, k, t, z, v, old = wheel.start;
+    if (wheel.small) {
+      wheel.k0 = 0;
+      for (t = 48; t >= 22; t -= 2) { o = outline(1, t, wheel.per * R); b = span(o, centre(o)); k = Math.min((sw - 12) / 2 / b.x, (sh - 14) / (b.hi - b.lo)); if (k > wheel.k0 * 1.01) { wheel.k0 = k; wheel.t0 = t; } }
+      z = wheel.per / (wheel.per - 1); wheel.k1 = Math.max(wheel.k0 * 1.4, Math.min(sw * 0.8 / W / z, sh * 0.84 / H / z)); wheel.min = wheel.start = 0;
+    } else {
+      for (z = 0.5; z > -1.5; z -= 0.02) { v = view3(z); b = span(outline(v.k, v.t, v.P), v.oy); if (b.x < sw / 2 - 6 && b.lo > -sh / 2 + (v.title ? 60 : 8) && b.hi < sh / 2 - 8) break; }
+      wheel.min = z; wheel.start = sw < 600 ? Z_START : Math.min(Z_START, z);   // tablette : toute la roue dès l'ouverture
+    }
+    if (old === undefined || Math.abs(zoomTo - old) < 0.001) { zoomTo = wheel.start; if (old !== undefined || wheel.small) zoom = zoomTo; }
+    zoomTo = clampZ(zoomTo);
+  }
   function draw() {
     if (!ready || !sw) return;
     if (!wheel.painted) { cards.forEach(wheel.small ? paintSmall : paintCard); wheel.painted = true; }
     if (wheel.caption) wheel.caption(front());
-    var small = wheel.small, fit = small ? Math.min(sw / 380, sh / 300) : Math.min(sw / 380, sh / 440), k = K0 * Math.pow(K1 / K0, zoom) * fit, t = small ? mix(46, 8, Math.min(1, zoom)) : mix(sh > sw * 1.3 ? 50 : 40, 5, Math.min(1, zoom)), st = Math.sin(t * RAD), ct = Math.cos(t * RAD), oy = 0, n;
-    function py(y, z) { var zz = (-y * st + z * ct) * k; return ((y * ct + z * st) * k + oy) * PERSP / (PERSP - zz); }
-    var f = PERSP / (PERSP - R * ct * k), w = clamp(zoom, 0, 1);
-    for (n = 0; n < 3; n++) oy -= (mix(py(-H, -R), py(-H, R), w) + mix(py(0, R + (small ? 90 : 200)), py(0, R + (small ? 60 : 0)), w)) / 2 / f;   // centre la vue
-    var title = !small && sh > sw * 1.35; if (title) oy += 26 / f;   // laisse la place au titre
+    var small = wheel.small, v = view3(zoom), k = v.k, t = v.t, oy = v.oy, f = v.f, PERSP = v.P, w = clamp(zoom, 0, 1), title = v.title;
     mag = f * k * R;
     if (!small) slogan.style.opacity = title ? clamp((0.72 - zoom) * 8, 0, 1).toFixed(2) : 0;
-    var NEAR = 60, FAR = 3200, A = (FAR + NEAR) / (FAR - NEAR), B = -2 * FAR * NEAR / (FAR - NEAR);
+    var NEAR = PERSP * 0.055, FAR = PERSP * 3, A = (FAR + NEAR) / (FAR - NEAR), B = -2 * FAR * NEAR / (FAR - NEAR);
     var cam = [2 * PERSP / sw, 0, 0, 0, 0, -2 * PERSP / sh, 0, 0, 0, 0, -A, A * PERSP + B, 0, 0, -1, PERSP];
     var view = mul(cam, mul(mv(0, oy, 0), mul(sc(k), rx(-t * RAD))));
     gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(prog); gl.uniform1i(U.t, 0);
     // socle
-    var bs = R / R0, fl = mul(view, mul(ry(rot * RAD), [bs, 0, 0, 0, 0, 1, 0, 0, 0, 0, bs, 0, 0, 0, 0, 1])); setM(fl); gl.uniform1f(U.fog, 0); gl.uniform1f(U.tint, 0); gl.uniform1f(U.foc, 0); gl.uniform1f(U.glo, -9); gl.uniform3f(U.col, 0.06, 0.08, 0.11);
+    var bs = rim() / BOARD, fl = mul(view, mul(ry(rot * RAD), [bs, 0, 0, 0, 0, 1, 0, 0, 0, 0, bs, 0, 0, 0, 0, 1])); setM(fl); gl.uniform1f(U.fog, 0); gl.uniform1f(U.tint, 0); gl.uniform1f(U.foc, 0); gl.uniform1f(U.glo, -9); gl.uniform3f(U.col, 0.06, 0.08, 0.11);
     gl.bindVertexArray(vaoRim); gl.drawArrays(gl.TRIANGLES, 0, nRim);
     gl.bindVertexArray(vaoBox); gl.bindTexture(gl.TEXTURE_2D, boardTex); gl.drawArrays(gl.TRIANGLES, 30, 6);
     gl.bindTexture(gl.TEXTURE_2D, shadowTex); gl.depthMask(false);
@@ -297,16 +339,18 @@
     draw(); raf = requestAnimationFrame(tick);
   }
   function wake() { if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } }
-  function clampZ(z) { return clamp(z, 0, 1); }
+  function clampZ(z) { return clamp(z, wheel.min || 0, 1); }
   function toFront(i, auto) { var d = -i * STEP - rotTo; rotTo += wheel.arc ? d : d - 360 * Math.round(d / 360); if (!auto) { wheel.user = true; settle(); } wake(); }
   function settle() { if (wheel.settle) wheel.settle(cards[front()]); }   // dès le geste fini, sans attendre l'arrêt : le bouton « Commencer » juste après prend le bon réglage
   function measure() {
     if (!wheel || !stage.offsetWidth) { sw = 0; return; }
-    var nav = document.getElementById('bottom-nav'), top = stage.getBoundingClientRect().top + window.scrollY, dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    var h = clamp(Math.floor(window.innerHeight - top - (nav ? nav.offsetHeight : 0) - bar.offsetHeight - 24), 220, 680);
-    if (!wheel.small && stage.offsetHeight !== h) stage.style.height = h + 'px';
+    var nav = document.getElementById('bottom-nav'), top = stage.getBoundingClientRect().top + window.scrollY, dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 600 ? 2.5 : 2);
+    var h = clamp(Math.floor(window.innerHeight - top - (nav ? nav.offsetHeight : 0) - bar.offsetHeight - 24), 220, 1000);
+    if (wheel.small) h = Math.round(clamp(stage.offsetWidth * 0.8, 210, Math.max(210, Math.min(680, window.innerHeight * 0.52))));
+    if (stage.offsetHeight !== h) stage.style.height = h + 'px';
     sw = stage.clientWidth; sh = stage.clientHeight;
     var cw = Math.round(sw * dpr), ch = Math.round(sh * dpr); if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+    frame();
     draw(); wake();
   }
   // Android peut reprendre la carte graphique à une application en arrière-plan : on redessine tout au retour.
@@ -353,7 +397,7 @@
   });
   function end(e) {
     var p = pts[e.pointerId]; if (!p) return;
-    var turning = drag && drag.axis === 'x', fling = e.timeStamp - p.t < 80 ? speed * 170 / mag / RAD : 0;
+    var turning = drag && drag.axis === 'x', turned = turning ? (rotTo - drag.rot) / STEP : 0, fling = e.timeStamp - p.t < 80 ? speed * 170 / mag / RAD : 0;
     delete pts[e.pointerId]; begin();
     if (drag) return;
     if (!moved && e.type === 'pointerup') { var b = stage.getBoundingClientRect(), c = hit(e.clientX - b.left - stage.clientLeft, e.clientY - b.top - stage.clientTop); if (c) choose(c); return; }
@@ -361,6 +405,7 @@
     if (turning) {   // s'arrête toujours avec un panneau bien en face
       var from = Math.round(rot / STEP), to = Math.round((rotTo + fling) / STEP);
       if (to === from && Math.abs(speed) > 0.35) to += speed > 0 ? 1 : -1;
+      if (Math.abs(turned) > 0.28 && Math.abs(turned) < 0.5 && to === Math.round(rotTo / STEP - turned)) to += turned > 0 ? 1 : -1;   // un tiers de panneau suffit pour passer au suivant
       if (wheel.arc) to = clamp(to, 1 - N, 0);
       rotTo = to * STEP; drag = null; settle();
     }
@@ -378,7 +423,7 @@
   }
   function choose(c) {
     if (opening) return;
-    if (front() !== c.i) { toFront(c.i); if (zoomTo < Z_START) zoomTo = Z_START; return; }   // de côté : vient d'abord devant
+    if (front() !== c.i) { toFront(c.i); if (zoomTo < wheel.start) zoomTo = wheel.start; return; }   // de côté : vient d'abord devant
     open(c);
   }
   function open(c) {
@@ -485,7 +530,7 @@
     if (h) {
       var top = back(h), img = h.querySelector('img');
       paintTop = function () {
-        var w = h.clientWidth, hh = h.clientHeight, y0 = hh - 82, x = fitTo(top, w, hh), a = 16 * RAD, X = w / 2 - 12;
+        var w = h.clientWidth, hh = h.clientHeight, y0 = hh - 82, x = fitTo(top, w, hh), a = 16 * RAD, X = Math.min(w / 2 - 12, (w / 2 - 4) / 1.031);
         var p = function (px, y, z) { var Y = y * Math.cos(a) - z * Math.sin(a), Z = y * Math.sin(a) + z * Math.cos(a), k = P / (P - Z); return [w / 2 + px * k, y0 + 37 + (Y - 37) * k]; };
         poly(x, [p(-X, 66, 0), p(X, 66, 0), p(X, 66, -T), p(-X, 66, -T)], '#0d2640');
         x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 10; x.shadowOffsetY = 5; poly(x, [p(-X, 0, 0), p(X, 0, 0), p(X, 66, 0), p(-X, 66, 0)], '#1a4b78'); x.shadowColor = 'transparent';
@@ -507,8 +552,8 @@
         var far = on < 0 ? Math.abs(o.x) : Math.abs(i - on), side = on < 0 ? (o.x < 0 ? 1 : -1) : i < on ? 1 : -1, bw = o.b.offsetWidth / 2;
         o.z = go(o.z, (i === on ? 44 : -12 * far) - (i === press ? 26 : 0)); o.a = go(o.a, i === on ? 0 : side * (38 + 3 * far)); o.hw = go(o.hw, i === on ? bw + 1 : bw + 7);
       });
-      var x = fitTo(under, w, hh), d = Math.min(window.devicePixelRatio || 1, 3), cx = w / 2, cy = 44, c62 = Math.cos(62 * RAD), s62 = Math.sin(62 * RAD);
-      function flat(r, a) { var an = (a + ang) * RAD, X = r * 0.36 * Math.sin(an), Y = r * 0.36 * Math.cos(an), k = P / (P - Y * s62); return [cx + X * k, cy + (14 - cy + Y * c62) * k]; }
+      var x = fitTo(under, w, hh), d = Math.min(window.devicePixelRatio || 1, 3), cx = w / 2, cy = 44, c62 = Math.cos(62 * RAD), s62 = Math.sin(62 * RAD), big = Math.max(1, w / 420), Q = P * big;
+      function flat(r, a) { var an = (a + ang) * RAD, X = r * 0.36 * big * Math.sin(an), Y = r * 0.36 * big * Math.cos(an), k = Q / (Q - Y * s62); return [cx + X * k, cy + (14 - cy + Y * c62) * k]; }
       function ring(r) { var p = []; for (var a = 0; a < 360; a += 6) p.push(flat(r, a)); return p; }
       x.globalAlpha = 0.5; poly(x, ring(858), '#10151b');
       boardSegs(function (r0, r1, a, col) { poly(x, [flat(r0, a - 9), flat(r1, a - 9), flat(r1, a - 3), flat(r1, a + 3), flat(r1, a + 9), flat(r0, a + 9), flat(r0, a)], col); });
@@ -537,7 +582,7 @@
     nav.addEventListener('click', function (e) { if (e.target.closest('button')) spin(); });
     new ResizeObserver(kick).observe(nav);
   })();
-  function chrome() { paintTop(); navGo(); }
+  function chrome() { document.documentElement.style.setProperty('--m3w', document.documentElement.clientWidth + 'px'); paintTop(); navGo(); }
   if (document.getElementById('app-header')) new ResizeObserver(paintTop).observe(document.getElementById('app-header'));   // bandeau masqué pendant un match, redessiné quand il revient
 
   // ---------- Boutons et choix du menu ----------
