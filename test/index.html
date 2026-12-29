@@ -763,7 +763,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261229-1600-test">
+<meta name="pdc-build" content="20261229-1700-test">
 </head>
 <body>
 <div class="snd-modal" id="qr-modal" role="dialog" aria-modal="true" aria-label="QR code de l'application"><section class="snd-card qr-card">
@@ -2473,7 +2473,8 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var all = capSum(D), three = D.length === 3, ns = D.map(function(d){ return d.n; }), num = ns.every(function(n){ return n >= 1 && n <= 20; });
       var uniq = ns.filter(function(n, i){ return ns.indexOf(n) === i; }).length;
       if (cat === 'Capital') return { v: all, rule: 'le total de la volée' };
-      if (/^19 /.test(cat)) return { v: capSum(D, function(d){ return d.n === 19; }), ask: true, rule: 'touchez le bon total' };
+      if (cat === '19 (maximum)') return { v: capSum(D, function(d){ return d.n === 19; }), rule: 'le plus de points possible dans le 19' };
+      if (cat === '19 (moins de 20)') return { v: all === 19 ? 19 : 0, rule: 'faire exactement 19 avec la volée' };
       if (cat === '57') return { v: all === 57 ? 57 : 0, rule: 'faire exactement 57' };
       if (/^\d+$/.test(cat)) return { v: capSum(D, function(d){ return d.n === +cat; }), rule: 'les points marqués dans le ' + cat };
       if (cat === '3 Couleurs') { var c = D.map(capColor); return { v: three && c.every(function(x, i){ return x && c.indexOf(x) === i; }) ? all : 0, rule: 'trois couleurs différentes' }; }
