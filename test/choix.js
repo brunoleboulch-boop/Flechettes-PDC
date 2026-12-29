@@ -1,4 +1,4 @@
-/* COPIE DE TEST : listes de choix au style de l'application, à la place de la liste blanche d'Android.
+/* COPIE DE TEST : listes de choix et questions à confirmer au style de l'application, à la place des fenêtres d'Android.
    Vaut pour tous les <select> de la page, même créés plus tard : ils gardent leur valeur et leur événement « change ».
    Le bouton Retour d'Android ferme la fenêtre (voir OVER dans retour.js). */
 (function () {
@@ -65,5 +65,46 @@
   document.addEventListener('keydown', function (e) {
     var s = pick(e);
     if (s && [' ', 'Enter', 'ArrowDown', 'ArrowUp', 'F4'].indexOf(e.key) >= 0) { e.preventDefault(); open(s, true); }
+  }, true);
+
+  // ---------- Questions à confirmer (appelées par pdcAsk, index.html) ----------
+  // Retour, un appui à côté ou Échap valent toujours « non ».
+  var qo = null, answer = null, t0 = 0, keys = false;
+  function done(v) {
+    if (!answer) return;
+    var f = answer; answer = null;
+    qo.classList.remove('show'); document.body.classList.remove('cq-open');
+    f(v);
+  }
+  window.PDCQuestion = function (msg, o) {
+    o = o || {};
+    if (!qo) {
+      qo = document.createElement('div'); qo.className = 'cx-ov'; qo.id = 'cq-ov';
+      qo.setAttribute('role', 'alertdialog'); qo.setAttribute('aria-modal', 'true'); qo.setAttribute('aria-labelledby', 'cq-t'); qo.setAttribute('aria-describedby', 'cq-m');
+      qo.innerHTML = '<section class="cx-card cq-card" tabindex="-1"><b id="cq-t"></b><div id="cq-m"></div><div class="cq-row"><button type="button" class="cx-o" id="cq-no"></button><button type="button" class="cx-o" id="cq-yes"></button></div></section>';
+      document.body.appendChild(qo);
+      qo.addEventListener('click', function (e) {
+        if (e.target === qo || e.target.closest('#cq-no')) done(false);
+        else if (e.target.closest('#cq-yes') && Date.now() - t0 > 350) done(true);   // un double appui ne confirme pas par erreur
+      });
+    }
+    done(false); close();
+    var k = msg.indexOf('?') + 1, cut = k > 0 && k <= 90, no = qo.querySelector('#cq-no'), yes = qo.querySelector('#cq-yes'), rest = cut ? msg.slice(k).trim() : msg;
+    qo.querySelector('#cq-t').textContent = cut ? msg.slice(0, k).trim() : 'Confirmer ?';
+    qo.querySelector('#cq-m').textContent = rest; qo.querySelector('#cq-m').hidden = !rest;
+    no.textContent = o.no || 'Annuler'; yes.textContent = o.ok || 'Oui'; yes.className = 'cx-o ' + (o.danger ? 'red' : 'gold');
+    t0 = Date.now(); qo.classList.add('show'); document.body.classList.add('cq-open');
+    (keys ? no : qo.firstChild).focus({ preventScroll: true }); qo.querySelector('#cq-m').scrollTop = 0;
+    return new Promise(function (f) { answer = f; });
+  };
+  document.addEventListener('pointerdown', function () { keys = false; }, true);
+  document.addEventListener('keydown', function (e) {   // aucune touche ne doit atteindre le match derrière la question
+    keys = true;
+    if (!answer) return;
+    var b = [qo.querySelector('#cq-no'), qo.querySelector('#cq-yes')], i = b.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); done(false); }
+    else if (e.key === 'Tab' || /^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); b[i === 0 ? 1 : 0].focus(); }
+    else if (i < 0) e.preventDefault();
+    e.stopPropagation();
   }, true);
 })();

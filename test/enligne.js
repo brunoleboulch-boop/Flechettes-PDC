@@ -528,13 +528,19 @@
   function ready() {
     if (!name()) { toast('Indiquez votre nom'); var i = document.getElementById('ol-name'); if (i) i.focus(); return false; }
     if (P().busy()) { toast('Terminez ou quittez d\'abord la partie en cours'); return false; }
-    var r = saved(); if (r && !confirm('Abandonner la partie en ligne en cours contre ' + r.names[r.host ? 1 : 0] + ' ?')) return false;
-    lset(K_SESS, null); return true;
+    return true;
+  }
+  // Vérifie, demande s'il faut abandonner une partie en ligne restée ouverte, puis lance fn
+  function sure(fn) {
+    if (!ready()) return;
+    var r = saved(), go = function () { lset(K_SESS, null); fn(); };
+    if (!r) { go(); return; }
+    pdcAsk('Abandonner la partie en ligne en cours contre ' + r.names[r.host ? 1 : 0] + ' ?', { ok: 'Abandonner', no: 'Garder la partie', danger: true }).then(function (oui) { if (oui && !S && !P().busy()) go(); });
   }
   function join() {
     var c = cleanCode(document.getElementById('ol-codein').value); pend = c;
     if (c.length !== 6) { toast('Le code compte 6 caractères'); return; }
-    if (ready()) openGame(false, c);
+    sure(function () { openGame(false, c); });
   }
   function paste() {
     var no = function () { toast('Restez appuyé dans la case, puis touchez « Coller »'); var i = document.getElementById('ol-codein'); if (i) i.focus(); };
@@ -550,9 +556,9 @@
     if (b.dataset.o) { var o = opts(), v = parseInt(b.dataset.v, 10); o[b.dataset.o] = b.dataset.o === 'dbl' ? v === 1 : v; lset(K_OPTS, o); keepCode(); draw(); return; }
     var a = b.dataset.a;
     if (a === 'close') { if (S && view === 'wait') { leave(); view = 'home'; msg = ''; } pend = ''; hide(); }
-    else if (a === 'create') { if (ready()) openGame(true); }
+    else if (a === 'create') sure(function () { openGame(true); });
     else if (a === 'join') join();
-    else if (a === 'joinnow') { if (ready()) openGame(false, pend); }
+    else if (a === 'joinnow') { var pc = pend; sure(function () { openGame(false, pc); }); }
     else if (a === 'paste') paste();
     else if (a === 'copycode') copy(S.code, 'Code copié');
     else if (a === 'copylink') copy(link(), 'Lien copié');
@@ -596,7 +602,7 @@
   window.PDCOnline = {
     host: function (key, vs) { return fromSalon(true, '', key, vs); }, join: function (code, key, vs) { return fromSalon(false, code, key, vs); },
     accepted: function () { if (S && S.host && !linked && !S.yes) { S.yes = true; if (!msgErr) say(S.vs + ' a accepté. Liaison en cours…'); setTimeout(function () { if (!inAt) refresh(); }, 5000); } },
-    findCode: findCode, openWith: function (code) { openHome(code); }, status: function () { return inMatch ? 'match' : (S ? (S.names ? 'fin' : 'wait') : ''); }, name: name, setName: function (n) { lset(K_NAME, cleanName(n)); }, game: function () { return opts().game; },
+    sure: sure, findCode: findCode, openWith: function (code) { openHome(code); }, status: function () { return inMatch ? 'match' : (S ? (S.names ? 'fin' : 'wait') : ''); }, name: name, setName: function (n) { lset(K_NAME, cleanName(n)); }, game: function () { return opts().game; },
     changed: changed, mountBar: mountBar, rematch: rematch, leave: function () { leave(); hide(); }, showRemote: showRemote, changeCam: function () { if (S && cam) { stopCam(); startCam(); } }, camStream: function () { return S && camOn ? cam : null; } };
   function init() { var t = document.getElementById('home-online'); if (t) t.addEventListener('click', function () { openHome(''); }); note(); fromLink(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

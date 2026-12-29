@@ -24,6 +24,10 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
 <script src="graphiques.js"></script>
 <link rel="icon" type="image/png" sizes="48x48" href="icons/test-cible-favicon-48.png">
 <link rel="apple-touch-icon" href="icons/test-cible-apple-180.png">
+<script>
+/* COPIE DE TEST : question à confirmer, au style de l'application (choix.js). Promesse : true si l'on confirme, false sinon. */
+window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuestion(msg, o) : Promise.resolve(window.confirm(msg)); };
+</script>
 <script>try{localStorage.removeItem('pdc_theme');}catch(e){}</script><!-- COPIE DE TEST : plus de bouton de thème, tout le monde repasse au thème sombre -->
 <style>
   /* Polices hébergées localement (fonctionnent hors connexion) */
@@ -763,7 +767,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261230-0400-test">
+<meta name="pdc-build" content="20261230-0500-test">
 </head>
 <body>
 <script src="ouverture.js"></script>
@@ -1332,11 +1336,12 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         line.querySelector('.tl-edit').addEventListener('click', function(){ startEdit(t); });
         line.querySelector('.tl-del').addEventListener('click', function(){
           if (SHARED && hasSync() && RosterSync.isShared('team', t.name)) { toast('L\'équipe « ' + t.name + ' » est enregistrée dans la base du club : seule la personne qui l\'administre peut la supprimer.'); return; }
-          if (confirm('Supprimer l\'équipe « ' + t.name + ' » ? Ses records restent enregistrés.')) {
+          pdcAsk('Supprimer l\'équipe « ' + t.name + ' » ? Ses records restent enregistrés.', { ok: 'Supprimer', danger: true }).then(function(oui){
+            if (!oui) return;
             save(load().filter(function(x){ return x.name !== t.name; }));
             if (editing === t.name) resetForm();
             refreshAll();
-          }
+          });
         });
         box.appendChild(line);
       });
@@ -2064,8 +2069,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var lines = ps.map(function(n){ return '• ' + n; }).concat(ts.map(function(t){ return '• Équipe ' + t.name + ' (' + t.members.join(' + ') + ')'; }));
       var msg = 'Enregistrer dans la base du club ?\n\n' + lines.join('\n') +
         '\n\nAttention à l\'orthographe et à la syntaxe du prénom ou du pseudo : il sera visible par tous les membres, et seule la personne qui administre la base pourra le corriger ou le supprimer.';
-      if (!confirm(msg)) return Promise.resolve(false);
-      return push(ps, ts);
+      return pdcAsk(msg, { ok: 'Enregistrer' }).then(function(oui){ return oui ? push(ps, ts) : false; });
     }
 
     document.getElementById('roster-banner-btn').addEventListener('click', function(){ offer(typedNewNames(), []); });
@@ -2160,7 +2164,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var lk = e.target.closest('.rec-link'); if (lk) { openLink(lk); return; }
       if (e.target.closest('.rec-back')) { profileKey = null; draw(); return; }
       var btn = e.target.closest('.rec-del'); if (!btn) return;
-      if (confirm('Supprimer les scores de ce joueur pour ce jeu ?')) Records.removePlayer(btn.dataset.game, btn.dataset.player);
+      pdcAsk('Supprimer les scores de ce joueur pour ce jeu ?', { ok: 'Supprimer', danger: true }).then(function(oui){ if (oui) Records.removePlayer(btn.dataset.game, btn.dataset.player); });
     });
 
     function copyText(text) {
@@ -2219,7 +2223,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       reader.readAsText(f);
     });
     document.getElementById('records-reset').addEventListener('click', function(){
-      if (confirm('Effacer tous les meilleurs scores enregistrés sur cet appareil ?')) Records.resetAll();
+      pdcAsk('Effacer tous les meilleurs scores ? Tous ceux enregistrés sur cet appareil seront perdus.', { ok: 'Tout effacer', danger: true }).then(function(oui){ if (oui) Records.resetAll(); });
     });
   })();
 
@@ -2312,15 +2316,17 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         if (filled < rows) incomplete.push(name + ' (' + filled + '/' + rows + ')');
       });
       if (!named.length) { Records.toast('Aucun score enregistré : donnez un vrai prénom ou pseudo aux joueurs avant de valider.'); return; }
-      var msg = 'Valider la partie et enregistrer les scores de : ' + named.map(function(p){ return p.name + ' (' + (Number.isInteger(p.total) ? p.total : p.total.toFixed(1)) + ')'; }).join(', ') + ' ?';
+      var msg = 'Valider la partie ? Scores enregistrés : ' + named.map(function(p){ return p.name + ' (' + (Number.isInteger(p.total) ? p.total : p.total.toFixed(1)) + ')'; }).join(', ') + '.';
       if (incomplete.length) msg += '\n\nAttention, des lignes ne sont pas remplies : ' + incomplete.join(', ') + '.';
       if (anonymous) msg += '\n\n' + anonymous + ' joueur(s) sans vrai nom ne seront pas enregistré(s).';
-      if (!confirm(msg)) return;
-      named.forEach(function(p){ if (p.total > 0) Records.submit('capital', p.name, { score: p.total }); });
-      renderRecord();
-      Records.toast('Partie validée : ' + named.length + ' score(s) traité(s).');
-      validateBtn.textContent = '✓ Partie validée';
-      validateBtn.classList.add('done');
+      pdcAsk(msg, { ok: 'Valider' }).then(function(oui){
+        if (!oui) return;
+        named.forEach(function(p){ if (p.total > 0) Records.submit('capital', p.name, { score: p.total }); });
+        renderRecord();
+        Records.toast('Partie validée : ' + named.length + ' score(s) traité(s).');
+        validateBtn.textContent = '✓ Partie validée';
+        validateBtn.classList.add('done');
+      });
     }
     if (validateBtn) validateBtn.addEventListener('click', validateGame);
 
@@ -3369,11 +3375,13 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
 
     document.getElementById('x01-quit').addEventListener('click', function(){
       if (tourney) {
-        if (!confirm('Abandonner ce match ? Il sera à rejouer depuis le début.')) return;
-        if (x01) flushVol();
-        clearX01();
-        var tq = endTourney();
-        if (tq) tq.onQuit();
+        pdcAsk('Abandonner ce match ? Il sera à rejouer depuis le début.', { ok: 'Abandonner', no: 'Continuer le match', danger: true }).then(function(oui){
+          if (!oui || !tourney) return;
+          if (x01) flushVol();
+          clearX01();
+          var tq = endTourney();
+          if (tq) tq.onQuit();
+        });
         return;
       }
       if (x01) flushVol();
@@ -3600,7 +3608,10 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
 
     function removePlayer(i) {
       if (names.length <= 2) return;
-      if (hist.some(function(h){ return h.p === i; }) && !confirm('Retirer ' + nameOf(i) + ' et ses saisies ?')) return;
+      if (hist.some(function(h){ return h.p === i; })) { pdcAsk('Retirer ' + nameOf(i) + ' et ses saisies ?', { ok: 'Retirer', danger: true }).then(function(oui){ if (oui) dropPlayer(i); }); return; }
+      dropPlayer(i);
+    }
+    function dropPlayer(i) {
       names.splice(i, 1);
       hist = hist.filter(function(h){ return h.p !== i; }).map(function(h){ return { p: h.p > i ? h.p - 1 : h.p, t: h.t, n: h.n }; });
       persist(); build();
@@ -3615,8 +3626,9 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       hist.pop(); resetValidate(); persist(); render();
     });
     document.getElementById('ct-reset').addEventListener('click', function(){
-      if (hist.length && !confirm('Effacer toutes les saisies de cette partie ?')) return;
-      hist = []; resetValidate(); persist(); render();
+      function wipe() { hist = []; resetValidate(); persist(); render(); }
+      if (!hist.length) { wipe(); return; }
+      pdcAsk('Effacer toutes les saisies de cette partie ?', { ok: 'Effacer', danger: true }).then(function(oui){ if (oui) wipe(); });
     });
     cutBox.addEventListener('change', function(){ cut = cutBox.checked; resetValidate(); persist(); render(); });
 
@@ -3627,12 +3639,14 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var named = [];
       names.forEach(function(nm, i){ if (nm && !/^joueur\s*\d*$/i.test(nm)) named.push({ name: nm, pts: c.pts[i], i: i }); });
       if (!named.length) { toast('Donnez un vrai prénom ou pseudo aux joueurs avant de valider.'); return; }
-      var msg = 'Valider la partie et enregistrer les points de : ' + named.map(function(p){ return p.name + ' (' + p.pts + ')'; }).join(', ') + ' ?';
+      var msg = 'Valider la partie ? Points enregistrés : ' + named.map(function(p){ return p.name + ' (' + p.pts + ')'; }).join(', ') + '.';
       if (c.winner < 0) msg += '\n\nAttention : aucun joueur n\'a encore tout fermé avec le plus de points.';
-      if (!confirm(msg)) return;
-      named.forEach(function(p){ if (p.pts > 0) Records.submit('cricket', p.name, { points: p.pts }); });
-      toast('Partie validée : ' + named.length + ' joueur(s) traité(s).');
-      validateBtn.textContent = '✓ Partie validée'; validateBtn.classList.add('done');
+      pdcAsk(msg, { ok: 'Valider' }).then(function(oui){
+        if (!oui) return;
+        named.forEach(function(p){ if (p.pts > 0) Records.submit('cricket', p.name, { points: p.pts }); });
+        toast('Partie validée : ' + named.length + ' joueur(s) traité(s).');
+        validateBtn.textContent = '✓ Partie validée'; validateBtn.classList.add('done');
+      });
     });
 
     // COPIE DE TEST : Cricket tableau par la caméra. Le joueur suit la dernière saisie ; toucher sa ligne lui donne la main.
@@ -4883,9 +4897,12 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       cb.onFinish(res);
     }
     function quit() {
-      if (!confirm(M.net ? 'Quitter la partie en ligne ? Elle s\'arrête aussi pour votre adversaire.' : 'Abandonner ce match ? Il sera à rejouer depuis le début.')) return;
-      var cb = cbs; teardown(true);
-      cb.onQuit();
+      var m = M;
+      pdcAsk(M.net ? 'Quitter la partie en ligne ? Elle s\'arrête aussi pour votre adversaire.' : 'Abandonner ce match ? Il sera à rejouer depuis le début.', { ok: M.net ? 'Quitter' : 'Abandonner', no: 'Continuer le match', danger: true }).then(function(oui){
+        if (!oui || !M || M !== m) return;   // le match a pu se terminer pendant la question
+        var cb = cbs; teardown(true);
+        cb.onQuit();
+      });
     }
     function teardown(wipe) {
       if (wipe) clear();
@@ -5587,6 +5604,8 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     }
 
     // ----- Actions -----
+    // Demande confirmation, puis agit seulement si le tournoi affiché est toujours le même
+    function sure(msg, o, fn) { var id = T && T.id; pdcAsk(msg, o).then(function(oui){ if (oui && T && T.id === id) fn(); }); }
     function act(a, b) {
       var d = b.dataset;
       switch (a) {
@@ -5705,13 +5724,14 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         case 'newt':
           var done = TE.phase(T) === 'done';
           if (done) archive(T);
-          if (!confirm(done ? 'Préparer un nouveau tournoi ? Le tournoi actuel sera effacé de cet appareil (pensez à copier le récapitulatif).' : 'Abandonner le tournoi en cours ? Tous les résultats seront perdus.')) break;
+          sure(done ? 'Préparer un nouveau tournoi ? Le tournoi actuel sera effacé de cet appareil (pensez à copier le récapitulatif).' : 'Abandonner le tournoi en cours ? Tous les résultats seront perdus.', { ok: done ? 'Nouveau tournoi' : 'Abandonner', no: done ? 'Garder l\'actuel' : 'Continuer le tournoi', danger: true }, function(){
           if (T.shared) call('PUT', '/closed', String(T.id)).catch(noop);
           T = null; saveT(); ui.screen = 'setup'; go('setup');
           if (api.onLive) api.onLive();
+          });
           break;
         case 'backpools':
-          if (!confirm('Revenir aux poules ? Le tableau final et la consolante seront effacés, avec leurs résultats.')) break;
+          sure('Revenir aux poules ? Le tableau final et la consolante seront effacés, avec leurs résultats.', { ok: 'Revenir aux poules', no: 'Garder le tableau', danger: true }, function(){
           var kids = Object.keys(T.results).filter(function(k){ return k.indexOf('KO-') === 0 || k.indexOf('CO-') === 0; });
           TE.resetKO(T); T.koSynced = false; saveT(); ui.tab = 'pools'; go('run');
           if (T.shared) {
@@ -5719,18 +5739,20 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
             var fin = function(){ net.busy = false; pull(); };
             Promise.all([call('DELETE', '/ko'), call('DELETE', '/con')].concat(kids.map(function(id){ return call('DELETE', '/res/' + id); }))).then(fin, function(){ toast('Hors connexion : la correction n\'a pas pu être envoyée aux autres téléphones'); fin(); });
           }
+          });
           break;
         case 'join':
           var off = net.offer; if (!off) break;
-          if (T && !confirm('Quitter le tournoi actuel de ce téléphone et rejoindre l\'autre ?')) break;
+          var enter = function(){
           T = { v: 1, id: off.id, date: off.date, game: off.game, doubleOut: !!off.doubleOut, fmt: off.fmt, consolante: !!off.consolante, pools: off.pools,
             levels: off.levels || {}, usedLevel: !!off.usedLevel, players: off.players, teams: off.teams || null, tb: off.tb || {}, results: {}, ko: null, con: null, live: null,
             shared: true, pending: [], koSynced: false };
           net.offer = null; saveT(); ui.tab = 'pools'; go('run'); pull();
+          };
+          if (T) sure('Quitter le tournoi actuel de ce téléphone et rejoindre l\'autre ?', { ok: 'Rejoindre l\'autre', no: 'Garder l\'actuel', danger: true }, enter); else enter();
           break;
         case 'unclaim':
-          if (!confirm('Libérer ce match ? À faire seulement si le téléphone qui le joue est hors service ou fermé.')) break;
-          delete net.claims[d.id]; call('DELETE', '/live/' + d.id).catch(noop); render();
+          sure('Libérer ce match ? À faire seulement si le téléphone qui le joue est hors service ou fermé.', { ok: 'Libérer', danger: true }, function(){ delete net.claims[d.id]; call('DELETE', '/live/' + d.id).catch(noop); render(); });
           break;
       }
     }
@@ -6901,7 +6923,8 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       else if (a === 'early') { finishGame(true); }
       else if (a === 'manual') { if (game.ev.length) finishGame(false); }
       else if (a === 'quit') {
-        if (!game.ev.length || confirm('Abandonner cet exercice ? Les saisies seront perdues.')) { clearStore(); leave(); }
+        if (!game.ev.length) { clearStore(); leave(); }
+        else pdcAsk('Abandonner cet exercice ? Les saisies seront perdues.', { ok: 'Abandonner', no: 'Continuer l\'exercice', danger: true }).then(function(oui){ if (oui && game) { clearStore(); leave(); } });
       }
       else if (a === 'leave') { leave(); }
       else if (a === 'again') { var id = game.id, o = game.o; startGame(id, o); }

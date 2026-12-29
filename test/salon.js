@@ -156,12 +156,16 @@
   }
   function challenge(p) {
     if (window.PDCOnline.status()) { toast('Vous avez déjà une partie en ligne ouverte'); return; }
+    window.PDCOnline.sure(function () { launch(p); });
+  }
+  function launch(p) {
     var k = rnd(16), c = window.PDCOnline.host(k, p.n); if (!c) return;
     want = 0; hide(); sent = { to: p.id, k: k, n: p.n };
     call('PUT', 'defis/' + p.id, { d: id, n: me(), c: c, k: k, g: window.PDCOnline.game(), t: { '.sv': 'timestamp' } }).catch(function () { sent = null; toast('Le défi n\'est pas parti. Envoyez plutôt l\'invitation.'); });
     beat().catch(function () {});
   }
-  function accept(d) {
+  function accept(d) { window.PDCOnline.sure(function () { joinIt(d); }); }
+  function joinIt(d) {
     hide(); want = 0; if (!window.PDCOnline.join(d.c, d.k, txt(d.n, 14))) return;
     joined = { d: d.d, k: d.k };
     var q = (data.defis || {})[id]; if (q && q.k === d.k) { delete data.defis[id]; call('DELETE', 'defis/' + id).catch(function () {}); }
@@ -271,12 +275,12 @@
     if (b.dataset.c) { var p = people().filter(function (q) { return q.id === b.dataset.c; })[0]; if (p) challenge(p); }
     else if (b.dataset.j) { if (window.PDCOnline.status()) toast('Vous avez déjà une partie en ligne ouverte'); else { hide(); window.PDCOnline.openWith(b.dataset.j); } }
     else if (b.dataset.r) { if (b.dataset.r !== club) go(b.dataset.r); }
-    else if (b.dataset.h) { if (confirm('Masquer ce joueur ? Vous ne verrez plus ses messages ni ses défis.')) { lset(K_HIDE, JSON.stringify([b.dataset.h].concat(hidden()).slice(0, 100))); share(); check(); draw(true); note(); } }
+    else if (b.dataset.h) { var hid = b.dataset.h; pdcAsk('Masquer ce joueur ? Vous ne verrez plus ses messages ni ses défis.', { ok: 'Masquer', danger: true }).then(function (oui) { if (!oui) return; lset(K_HIDE, JSON.stringify([hid].concat(hidden()).slice(0, 100))); share(); check(); draw(true); note(); }); }
     else if (a === 'unhide') { lset(K_HIDE, ''); share(); draw(true); note(); }
     else if (a === 'bell') toggleBell();
     else if (a === 'new') { making = making !== true; draw(true); var i = document.getElementById('sl-new'); if (i) { i.focus(); i.select(); } }
     else if (a === 'create') create();
-    else if (a === 'forget') { if (confirm('Retirer ce salon de votre liste ? Il faudra le lien pour y revenir.')) { var old = club; go(COMMON); lset(K_ROOMS, JSON.stringify(rooms().filter(function (q) { return q.k !== old; }))); setBells(bells().filter(function (k) { return k !== old; })).catch(function () {}); draw(true); } }
+    else if (a === 'forget') { var old = club; pdcAsk('Retirer ce salon de votre liste ? Il faudra le lien pour y revenir.', { ok: 'Retirer', danger: true }).then(function (oui) { if (!oui || club !== old) return; go(COMMON); lset(K_ROOMS, JSON.stringify(rooms().filter(function (q) { return q.k !== old; }))); setBells(bells().filter(function (k) { return k !== old; })).catch(function () {}); draw(true); }); }
     else if (a === 'copylink') { if (navigator.clipboard) navigator.clipboard.writeText(link()).then(function () { toast('Lien copié'); }, function () { toast('Copie impossible sur ce téléphone'); }); }
     else if (a === 'close') hide();
     else if (a === 'enter') enter();

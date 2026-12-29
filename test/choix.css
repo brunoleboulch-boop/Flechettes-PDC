@@ -40,6 +40,11 @@ select:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 .cx-o.on { --s: #7c5310; background-color: #e3a530; color: #1b1408; } .cx-o.on::after { content: '✓'; font-size: 1.25rem; font-weight: 800; }
 .cx-o:active { transform: translate(3px, 3px); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.2), 1px 1px 0 var(--s); }
 .cx-o:disabled { opacity: .45; } .cx-o:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+/* Question à confirmer */
+.cq-card { padding: 20px 14px 16px 18px; } #cq-t { font-family: var(--font-head); font-size: 1.3rem; line-height: 1.25; padding-right: 6px; overflow-wrap: anywhere; }
+#cq-m { margin-top: 10px; padding-right: 6px; line-height: 1.45; color: #d5e1ed; white-space: pre-line; overflow-wrap: anywhere; overflow-y: auto; min-height: 0; } #cq-m[hidden] { display: none; }
+.cq-row { flex: none; display: flex; flex-wrap: wrap; gap: 14px; margin-top: 20px; padding: 0 4px 4px 0; } .cq-row .cx-o { flex: 1 1 140px; justify-content: center; text-align: center; font-weight: 700; }
+.cx-o.gold { --s: #7c5310; background-color: #e3a530; color: #1b1408; } .cx-o.red { --s: #5c1710; background-color: #b8321f; }
 @media (prefers-reduced-motion: no-preference) {
   .cx-ov.show .cx-card { animation: cxin .24s cubic-bezier(.2,.8,.3,1.1); }
   @keyframes cxin { from { opacity: 0; transform: perspective(900px) rotateX(-22deg) scale(.92); } to { opacity: 1; transform: none; } }
