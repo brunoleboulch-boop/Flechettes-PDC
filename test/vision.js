@@ -670,7 +670,8 @@
     erase(D, d);
     if (strong(D).big > 220) {
       var d2 = findDart(v, D, this.cam, this.busy);
-      if (d2 && d2.score > 30 && d2.score > 0.45 * d.score && d2.len > 45 && Math.abs(d2.cs) > 0.85) found.push(d2);
+      // Vues d'une même caméra, deux fléchettes sont presque parallèles : un second trait de travers est une ombre ou une ailette.
+      if (d2 && d2.score > 50 && d2.score > 0.45 * d.score && d2.len > 45 && Math.abs(d2.cs) > 0.85 && Math.abs(d2.ax * d.ay - d2.ay * d.ax) < 0.3) found.push(d2);
     }
     this.busy = null;
     found.forEach(function (q) { this.add(q, found.length === 1); }, this);

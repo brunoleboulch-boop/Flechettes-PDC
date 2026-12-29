@@ -763,7 +763,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261229-1400-test">
+<meta name="pdc-build" content="20261229-1600-test">
 </head>
 <body>
 <div class="snd-modal" id="qr-modal" role="dialog" aria-modal="true" aria-label="QR code de l'application"><section class="snd-card qr-card">
@@ -1169,6 +1169,11 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   } catch(e) {}
 
   function escapeHtml(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+  // COPIE DE TEST : jeux que la caméra peut suivre (camera.js). Chaque fonction rend le jeu affiché à l'écran, ou rien.
+  var PDCGames = window.PDCGames = [];
+  function onScreen(el) { return !!(el && el.offsetWidth > 0); }
+  function camOn() { return !!(window.PDCCamera && window.PDCCamera.isOpen()); }
 
   // Base commune du club (config.js) : si elle est renseignée, joueurs et équipes y sont partagés.
   var SHARED = /^https:\/\/.+/.test(String((window.PDC_CONFIG || {}).databaseURL || '').replace(/\/+$/, ''));
@@ -2456,6 +2461,65 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       });
     }
     restore();
+    // COPIE DE TEST : Capital par la caméra. Le joueur suivant est la première case vide, ligne après ligne ; toucher un joueur lui donne la main.
+    var BLACK = [20, 18, 13, 10, 2, 3, 7, 8, 14, 12], RING = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+    function capSum(D, f) { return D.reduce(function(s, d){ return s + (!f || f(d) ? d.v : 0); }, 0); }
+    function capColor(d) {
+      if (!d.n) return '';
+      if (d.n === 25) return d.m === 2 ? 'rouge' : 'vert';
+      var b = BLACK.indexOf(d.n) >= 0; return d.m === 1 ? (b ? 'noir' : 'blanc') : (b ? 'rouge' : 'vert');
+    }
+    function capContract(cat, D) {   // { v : points proposés, ask : vrai si la règle n'est pas certaine }
+      var all = capSum(D), three = D.length === 3, ns = D.map(function(d){ return d.n; }), num = ns.every(function(n){ return n >= 1 && n <= 20; });
+      var uniq = ns.filter(function(n, i){ return ns.indexOf(n) === i; }).length;
+      if (cat === 'Capital') return { v: all, rule: 'le total de la volée' };
+      if (/^19 /.test(cat)) return { v: capSum(D, function(d){ return d.n === 19; }), ask: true, rule: 'touchez le bon total' };
+      if (cat === '57') return { v: all === 57 ? 57 : 0, rule: 'faire exactement 57' };
+      if (/^\d+$/.test(cat)) return { v: capSum(D, function(d){ return d.n === +cat; }), rule: 'les points marqués dans le ' + cat };
+      if (cat === '3 Couleurs') { var c = D.map(capColor); return { v: three && c.every(function(x, i){ return x && c.indexOf(x) === i; }) ? all : 0, rule: 'trois couleurs différentes' }; }
+      if (cat === 'Côte à Côte') {
+        var ok = false; if (three && num && uniq === 3) RING.forEach(function(_, i){ if ([0, 1, 2].every(function(k){ return ns.indexOf(RING[(i + k) % 20]) >= 0; })) ok = true; });
+        return { v: ok ? all : 0, rule: 'trois numéros voisins sur la cible' };
+      }
+      if (cat === 'Suite') { var o = ns.slice().sort(function(a, b){ return a - b; }); return { v: three && num && o[1] === o[0] + 1 && o[2] === o[1] + 1 ? all : 0, rule: 'trois numéros qui se suivent' }; }
+      if (cat === '3 Identiques') return { v: three && ns[0] && uniq === 1 ? all : 0, rule: 'trois fois le même numéro' };
+      if (cat === 'Doubles') return { v: capSum(D, function(d){ return d.m === 2; }), rule: 'les doubles, Bull compris' };
+      if (cat === 'Triples') return { v: capSum(D, function(d){ return d.m === 3; }), rule: 'les triples' };
+      return { v: capSum(D, function(d){ return d.n === 25; }), rule: 'le 25 et le Bull' };
+    }
+    var capWant = null;
+    function capCols() {   // dès qu'un joueur a un nom, les colonnes sans nom ni score ne jouent pas
+      var L = Array.from(playersStrip.querySelectorAll('.player-card')).map(function(c){ return { col: c.dataset.col, name: c.querySelector('.name-input').value.trim() }; });
+      return L.some(function(p){ return p.name; }) ? L.filter(function(p){ return p.name || filledCount(p.col); }) : L;
+    }
+    function capNext() {
+      var L = capCols(), rows = Array.from(bodyRows.children), out = null, only = L.filter(function(p){ return p.col === capWant; });
+      rows.some(function(tr, i){ return (only.length ? only : L).some(function(p){
+        var inp = tr.querySelector('.score-input[data-col="' + p.col + '"]');
+        if (inp && inp.value.trim() === '') { out = { p: p, inp: inp, cat: CATEGORIES[i], i: i }; return true; } return false; }); });
+      if (!out && capWant) { capWant = null; return capNext(); }
+      return out;
+    }
+    PDCGames.push(function(){
+      if (!onScreen(document.getElementById('panel-capital'))) return null;
+      return { key: 'capital', turn: function(col){ capWant = col; },
+        state: function(){
+          var x = capNext(); if (!x) return { over: true };
+          return { name: x.p.name || 'Joueur ' + x.p.col, say: true, goal: (x.i + 1) + '. ' + x.cat + ' : ' + capContract(x.cat, []).rule,
+            players: capCols().map(function(p){ return { id: p.col, name: p.name || 'J' + p.col, rem: computeTotal(p.col), small: filledCount(p.col) + ' / 18', turn: p.col === x.p.col }; }),
+            live: function(D){ return { l: 'Score', v: computeTotal(x.p.col) }; },
+            choices: function(D){
+              var c = capContract(x.cat, D), all = capSum(D), L = [{ v: c.v, t: c.v ? 'Contrat' : 'Raté' }];
+              if (all !== c.v) L.push({ v: all, t: 'Total' });
+              if (c.v !== 0 && all !== 0) L.push({ v: 0, t: 'Raté' });
+              return { list: L, ask: !!c.ask };
+            } };
+        },
+        submit: function(v){
+          var x = capNext(); if (!x) return false;
+          x.inp.value = String(v); capWant = null; x.inp.dispatchEvent(new Event('input', { bubbles: true })); return true;
+        } };
+    });
     var capPanel = document.getElementById('panel-capital');
     capPanel.addEventListener('input', persist);
     capPanel.addEventListener('click', function(){ setTimeout(persist, 0); });
@@ -2806,9 +2870,25 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var cell = sim.turn.tr.querySelector('.score-input[data-col="' + col + '"]'); if (!cell) return;
       cell.value = String(parseInt(raw, 10)); inp.value = '';
       cell.dispatchEvent(new Event('input', { bubbles: true }));   // met à jour les totaux et enregistre la partie
-      focusTurn();
-      try { if (window.PDCPhoto && window.PDCPhoto.active()) window.PDCPhoto.volley({ kind: 'volee', res: '', game: '501', mode: 'jeu', darts: [], sum: parseInt(raw, 10), label: 'Volée : ' + parseInt(raw, 10) }, function(){}); } catch (e) {}   // COPIE DE TEST : photo de la cible
+      if (!camOn()) focusTurn();
+      try { if (!camOn() && window.PDCPhoto && window.PDCPhoto.active()) window.PDCPhoto.volley({ kind: 'volee', res: '', game: '501', mode: 'jeu', darts: [], sum: parseInt(raw, 10), label: 'Volée : ' + parseInt(raw, 10) }, function(){}); } catch (e) {}   // COPIE DE TEST : photo de la cible
     }
+    PDCGames.push(function(){   // COPIE DE TEST : X01 tableau par la caméra
+      if (!onScreen(x501Panel)) return null;
+      return { key: 'x501',
+        state: function(){
+          var sim = simulate(); if (!sim.turn) return { over: true };
+          var c = String(sim.turn.col), rem = sim.st[c].remaining, o = rem <= 170 && !sim.frozen[c] ? findCheckoutOptions(rem) : [];
+          return { name: nameOfCol(c), rem: rem, dbl: true, say: true, out: o.length ? formatCheckout(o[0]) : '', goal: sim.frozen[c] && rem <= 170 ? 'Joueur gelé : sortie interdite' : '',
+            players: sim.order.map(function(k, pos){ return { name: nameOfCol(k), rem: sim.st[k].remaining, turn: k === c, small: sim.fz ? 'équipe ' + (sim.lay.team[pos] ? 'B' : 'A') : (sim.st[k].last == null ? '' : 'dernière ' + sim.st[k].last) }; }) };
+        },
+        submit: function(v){
+          var sim = simulate(); if (!sim.turn) return false;
+          var c = String(sim.turn.col), cell = sim.turn.tr.querySelector('.score-input[data-col="' + c + '"]');
+          playersStrip.querySelector('.player-card[data-col="' + c + '"] .turn-input').value = String(v); submitTurn(c);
+          return cell.value.trim() !== '';
+        } };
+    });
     // Retour : efface la dernière volée saisie (on peut appuyer autant de fois que nécessaire)
     function undoLast() {
       var rows = Array.from(bodyRows.children), order = colOrder();
@@ -3351,6 +3431,11 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     };
   })();
 
+  function crLive(D) {   // caméra : marques de la volée en cours
+    var n = D.reduce(function(s, d){ return s + (d.n >= 15 ? d.m : 0); }, 0), t = n + ' marque' + (n > 1 ? 's' : '');
+    return { l: 'Marques', v: String(n), done: t };
+  }
+
   // =====================================================
   // CRICKET TABLEAU (saisie du nombre de marques par tour)
   // =====================================================
@@ -3529,6 +3614,27 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       validateBtn.textContent = '✔ Partie validée'; validateBtn.classList.add('done');
     });
 
+    // COPIE DE TEST : Cricket tableau par la caméra. Le joueur suit la dernière saisie ; toucher sa ligne lui donne la main.
+    var vTurn = 0, vLen = -1;
+    function vNext() { if (vLen !== hist.length) { vLen = hist.length; vTurn = hist.length ? (hist[hist.length - 1].p + 1) : 0; } return vTurn % names.length; }
+    PDCGames.push(function(){
+      if (!onScreen(document.getElementById('cricket-table-wrap'))) return null;
+      return { key: 'crt', turn: function(p){ vNext(); vTurn = parseInt(p, 10); },
+        state: function(){
+          var c = compute(), p = vNext(); if (c.winner >= 0) return { over: true };
+          return { name: nameOf(p), live: crLive, board: { cols: ['20', '19', '18', '17', '16', '15', 'B'], rows: names.map(function(_, i){ return { name: nameOf(i), pts: c.pts[i], turn: i === p, marks: TARGETS.map(function(t){ return c.marks[i][t]; }) }; }) } };
+        },
+        submit: function(v, D){
+          var p = vNext(), add = {};
+          D.forEach(function(d){ if (d.m && TARGETS.indexOf(d.n) >= 0) add[d.n] = (add[d.n] || 0) + d.m; });
+          TARGETS.forEach(function(t){ if (add[t]) hist.push({ p: p, t: t, n: add[t] }); });
+          vLen = hist.length; vTurn = p + 1;
+          resetValidate(); persist(); render();
+          var c = compute(); if (c.winner >= 0) toast(nameOf(c.winner) + ' gagne la partie');
+          return true;
+        } };
+    });
+
     // Choix du mode : tableau (par défaut) ou clavier fléchette par fléchette
     var kbWrap = document.getElementById('cricket-kb-wrap'), tbWrap = document.getElementById('cricket-table-wrap');
     var bT = document.getElementById('cr-mode-table'), bK = document.getElementById('cr-mode-kb');
@@ -3704,6 +3810,27 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       resetMult('panel-cricket');
       renderCricket();
       persistCricket();
+    });
+
+    PDCGames.push(function(){   // COPIE DE TEST : Cricket fléchette par fléchette par la caméra
+      if (!cricket || !onScreen(document.getElementById('cricket-game'))) return null;
+      return { key: 'crk',
+        state: function(){
+          if (!onScreen(document.getElementById('cricket-game'))) return { over: true };
+          var cp = cricketPlayer(), k = cp.currentTurnDarts.length;
+          return { name: cp.name, live: crLive, goal: k ? 'Déjà saisi : ' + cp.currentTurnDarts.map(function(d){ return d.label; }).join(', ') : '',
+            board: { cols: ['20', '19', '18', '17', '16', '15', 'B'], rows: cricket.players.map(function(p){ return { name: p.name, pts: p.points, turn: p === cp, marks: CRICKET_TARGETS.map(function(t){ return p.marks[t]; }) }; }) } };
+        },
+        submit: function(v, D){
+          var cp = cricketPlayer(), i = 0;
+          while (cp.currentTurnDarts.length < 3) {
+            var d = D[i++], hit = d && d.m && CRICKET_TARGETS.indexOf(d.n) >= 0;
+            if (hit) cricketThrow(d.n, d.m); else cricketApplyDart(25, 0, d && d.n ? d.l : 'Raté');
+            if (!onScreen(document.getElementById('cricket-game'))) return true;   // gagné avant la troisième fléchette
+          }
+          clearTimeout(crTimer); cricketCheckWinAndAdvance();
+          return true;
+        } };
     });
 
     function showCricketWinner(winner) {
@@ -4632,11 +4759,11 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       if (typed === '') return true;
       typed = ''; paintCell(); return false;
     }
-    function openCam() {
-      var st = camState(); if (!st) return;
-      if (st.over || st.pending) { Records.toast(st.over ? 'Le match est terminé' : 'Désignez d\'abord qui commence la manche'); return; }
-      window.PDCCamera.open({ state: camState, submit: camSubmit });
-    }
+    PDCGames.push(function(){
+      if (!M || !box || !onScreen(box.querySelector('.tm-screen'))) return null;
+      return { key: 'match ' + KEY + ' ' + M.mid, auto: true, state: camState, submit: camSubmit,
+        carry: function(D){ if (!M) return; typed = String(D.reduce(function(s, d){ return s + d.v; }, 0)); edit = null; M.cur = calc().legs.length - 1; patch(); } };
+    });
     // COPIE DE TEST : après une volée validée, propose la photo de la cible (seulement si le joueur participe aux photos de test).
     function photoAsk(st, v) {
       try {
@@ -4742,7 +4869,6 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       else if (a === 'del') delDigit();
       else if (a === 'ok-visit') commit();
       else if (a === 'back') back();
-      else if (a === 'cam') openCam();
       else if (a === 'snd') { Sound.setMuted(!Sound.muted()); b.textContent = sndLabel(); if (!Sound.muted()) Sound.speak('Son activé'); }
       else if (a === 'leg') { M.cur = parseInt(b.dataset.i, 10); edit = null; typed = ''; patch(); }
       else if (a === 'swap') {   // doublette : l'autre joueur de l'équipe commence cette manche
@@ -4776,7 +4902,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     function mount(b, callbacks) {
       box = b; cbs = callbacks; prevLen = 0; typed = ''; edit = null;
       box.innerHTML = '<div class="tm-screen"><div class="tm-top"><div class="tm-bar"><button class="tm-quit" data-m="quit">✕ Quitter</button><div class="tm-title">' + esc(M.title) + '</div>' +
-        (window.PDCCamera ? '<button class="tm-snd" data-m="cam" aria-label="Lecture en direct par la caméra">🎥</button>' : '') + '<button class="tm-snd" id="tm-snd" data-m="snd" aria-label="Son">' + sndLabel() + '</button></div>' +
+        '<button class="tm-snd" id="tm-snd" data-m="snd" aria-label="Son">' + sndLabel() + '</button></div>' +
         '<div id="tm-cards"></div><div class="tm-tabs" id="tm-tabs"></div></div>' + (M.net ? '<div class="ol-bar" id="ol-bar"></div>' : '') + '<div class="tm-body" id="tm-body"></div><div class="tm-foot" id="tm-foot"></div></div>';
       box.onclick = onClick;
       kdBound = onKeydown; document.addEventListener('keydown', kdBound);
@@ -6623,6 +6749,65 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       if (err) { msg = err; render(); return; }
       pushEvent(v);
     }
+    // COPIE DE TEST : exercices par la caméra. Une volée = 3 fléchettes ; celles qui manquent comptent comme ratées.
+    var fin = null, stamp = 0;
+    function onTarget(t, d) {
+      if (t === 'Bull') return d.n === 25;
+      var q = /^([DT]?)(\d+)$/.exec(t); return !!q && d.n === +q[2] && (!q[1] || d.m === (q[1] === 'D' ? 2 : 3));
+    }
+    function dartEvent(g, d) {
+      var id = g.id;
+      if (id === '100') return d && d.n === g.o ? d.m : 0;
+      if (id === 'prec') return d && d.n === g.o ? 'h' : 'm';
+      if (id === 'oche') { if (!d || !d.n) return 'x'; if (d.n === 20) return d.x == null ? null : (d.x < 0 ? 'b' : 'c'); return d.n === 5 ? 'a' : (d.n === 1 ? 'd' : 'x'); }
+      var r = id === 'duel' ? runDuel(g.ev) : null;
+      return d && onTarget(r ? dLabel(r.pos[Math.floor(g.ev.length / 3) % 2]) : SP[id].view(g).big, d) ? 'h' : 'm';
+    }
+    function copyGame() { return { id: game.id, o: game.o, ev: game.ev.slice(), scores: game.scores }; }
+    function play3(D, fill) {   // applique les fléchettes à une copie de l'exercice ; null si une position manque
+      var g = copyGame(), n = Math.max(D.length, fill ? 3 - (/^(420|champ|duel)$/.test(g.id) ? g.ev.length % 3 : 0) : 0);
+      for (var i = 0; i < n && !SP[g.id].view(g).done; i++) { var e = dartEvent(g, D[i]); if (e === null) return null; g.ev.push(e); }
+      return g;
+    }
+    function finRem() { var n = game.ev.length; if (!fin || fin.g !== game || fin.n !== n) fin = { g: game, n: n, left: game.scores[n % game.scores.length], used: 0 }; return fin; }
+    function finish3(left, D) {   // { n : fléchettes utilisées pour finir } ou { left : reste après la volée }
+      var s = left, i;
+      for (i = 0; i < D.length; i++) { s -= D[i].v; if (s === 0 && D[i].m === 2) return { n: i + 1 }; if (s < 2) return { left: left }; }
+      return { left: s };
+    }
+    PDCGames.push(function(){
+      if (!game || game.done || !onScreen(root)) return null;
+      if (!game.stamp) game.stamp = ++stamp;
+      return { key: 'exercice ' + game.stamp, auto: true,
+        state: function(){
+          if (!game || game.done) return { over: true };
+          var v = SP[game.id].view(game), total = !!v.input, st = { name: game.id === 'duel' ? v.big : player, goal: v.meta, say: total };
+          if (game.id === 'finish') { var f = finRem(); st.rem = f.left; st.dbl = true; st.goal = 'Finir ' + v.big + ' · essai ' + (game.ev.length + 1) + ' · fléchettes ' + (f.used + 1) + ' à ' + (f.used + 3) + ' sur 6'; return st; }
+          if (game.id === 'mental' && !total) { st.rem = MENT[game.o].fin[runMental(game.ev, game.o).m]; st.dbl = true; return st; }
+          st.live = function(D){
+            var g = copyGame(); if (total) { if (D.length) g.ev.push(sum(D.map(function(d){ return d.v; }))); } else g = play3(D, false) || g;
+            var w = SP[g.id].view(g), k = g.ev.length - game.ev.length, hits = total ? 0 : g.ev.slice(-k || g.ev.length).filter(function(e){ return e === 'h' || e === 'b' || e === 'c' || e > 0; }).length;
+            var out = game.id === 'duel' ? { l: 'Vise', v: w.bigsub.replace('vise ', '') } : { l: w.bigsub, v: w.big };
+            if (!total && game.id !== 'oche') out.done = hits + ' touchée' + (hits > 1 ? 's' : '') + ' sur ' + (k || 3);
+            return out;
+          };
+          return st;
+        },
+        submit: function(v, D){
+          var g = game, r;
+          if (g.id === 'finish') {
+            var f = finRem(); r = finish3(f.left, D);
+            if (r.n) pushEvent('y' + (f.used + r.n)); else if (f.used + 3 >= 6) pushEvent('n'); else { f.left = r.left; f.used += 3; }
+            return true;
+          }
+          var view = SP[g.id].view(g);
+          if (g.id === 'mental' && !view.input) { pushEvent(finish3(MENT[g.o].fin[runMental(g.ev, g.o).m], D).n ? 'y' : 'n'); return true; }
+          if (view.input) { var t = sum(D.map(function(d){ return d.v; })), err = SP[g.id].validate ? SP[g.id].validate(t, g) : null; if (err) return err; pushEvent(t); return true; }
+          r = play3(D, true); if (!r) return 'Position inconnue pour un 20 ajouté à la main : effacez-le ou passez en saisie classique.';
+          var add = r.ev.slice(g.ev.length); add.forEach(function(e){ if (!game.done) pushEvent(e); });
+          return true;
+        } };
+    });
     function leave() {
       game = null; pending = null; msg = '';
       screen = fromSeance ? 'seance' : (screen === 'club' ? 'club' : 'solo');
@@ -7349,6 +7534,21 @@ body.cam-on { overflow: hidden; }
 .cm-ecard { width: 100%; max-width: 520px; margin: 0 auto; padding: 14px; border-radius: 18px; background: #1d1912; border: 1px solid #4a4336; } .cm-ecard > .cm-btn { width: 100%; }
 .cm-et { font-weight: 800; margin-bottom: 10px; }
 .cm-nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 8px; } .cm-nums .cm-btn { padding: 4px; }
+.cm-goal { font-size: 0.95rem; font-weight: 600; color: #ffcf70; margin: 2px 0 6px; }
+.cm-players { overflow-x: auto; } .cm-pl { min-width: 76px; } .cm-pl[data-turn], .cm-board tr[data-turn] { cursor: pointer; }
+.cm-head table.cm-board { min-width: 0; width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 8px; font-size: 0.95rem; } .cm-head .cm-board :is(th, td) { min-width: 0; } .cm-board th { width: auto; min-width: 0; font-size: 0.8rem; opacity: 0.8; padding: 2px 0; } .cm-board th:first-child { width: 28%; } .cm-board td { min-width: 0; text-align: center; padding: 5px 0; border-top: 1px solid #3a3326; }
+.cm-board td:first-child { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 6px; } .cm-board tr.on td { background: #33290f; font-weight: 800; } .cm-board tr.on td:first-child { color: #f0b429; }
+.cm-vals { display: flex; gap: 8px; margin-bottom: 8px; } .cm-vals[hidden] { display: none; } .cm-vals .cm-btn { flex: 1; min-width: 0; }
+.vs-bar { position: fixed; left: 0; right: 0; bottom: calc(66px + env(safe-area-inset-bottom, 0px)); z-index: 45; display: flex; justify-content: center; pointer-events: none; } .vs-bar[hidden], .vs-in[hidden] { display: none; }
+.vs-in { pointer-events: auto; display: flex; flex: none; gap: 4px; padding: 4px; border-radius: 16px; background: #0c1c2c; border: 1px solid #35608a; box-shadow: 0 6px 18px rgba(0,0,0,0.45); }
+.vs-bar .vs-in { width: calc(100% - 20px); max-width: 420px; }
+.vs-in button { flex: 1; min-height: 44px; padding: 6px 10px; border: 0; border-radius: 12px; background: none; color: #dbe8f5; font: inherit; font-weight: 700; font-size: 0.95rem; cursor: pointer; } .vs-in button.on { background: #f0b429; color: #1a1405; }
+.vs-in button:focus-visible { outline: 3px solid #fff; }
+html.m3-gl.m3-look .vs-bar { bottom: calc(94px + env(safe-area-inset-bottom, 0px)); }
+body.live-match .vs-bar, html.m3-gl.m3-look body.live-match .vs-bar { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+body.pad-open .vs-bar, html.m3-gl.m3-look body.pad-open .vs-bar { bottom: calc(var(--pad-h, 270px) + 6px); }
+body.has-vs .tm-screen { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); }
+body.has-vs:not(.live-match) .wrap { padding-bottom: calc(176px + env(safe-area-inset-bottom, 0px)); }
 @media (max-height: 700px) { .cm-big { font-size: 2.4rem; } .cm-hint { display: none; } .cm-dart { min-height: 58px; } .cm-pl { padding: 4px 6px; } .cm-pl span { font-size: 1.3rem; } }
 @media (orientation: landscape) and (max-height: 560px) {
   .cm-ov.show { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto 1fr; column-gap: 12px; overflow: auto; }
