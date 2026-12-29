@@ -8,7 +8,8 @@
   var COMMON = 'pornic-r47p-85d5-v3kh', PRIVATE = /^prive-[a-z0-9]{20}$/;   // clé du salon commun : publique, comme le salon
   var K_CLUB = 'pdc_salon_club', K_IN = 'pdc_salon_entre', K_ROOMS = 'pdc_salon_prives', K_HIDE = 'pdc_salon_masques', K_ID = 'pdc_salon_id', K_SEEN = 'pdc_salon_vu', BEAT = 30000, ALIVE = 75000, INVITE = 10 * 60000, WANT = 30 * 60000, WEEK = 7 * 24 * 3600000;
   var DB = String((window.PDC_ENLIGNE || {}).salonURL || '').replace(/\/+$/, '');
-  var club = '', id = '', src = null, data = {}, off = 0, state = 'off', beatT = null, retryT = null, want = 0, sent = null, asked = '', wanted = {}, first = true, ov = null, pop = null, draft = '', inside = false, making = false;
+  var club = '', id = '', src = null, data = {}, off = 0, state = 'off', beatT = null, retryT = null, want = 0, sent = null, asked = '', wanted = {}, first = true, ov = null, pop = null, draft = '', inside = false, making = false, alive = 0;
+  var PUSH = String((window.PDC_ENLIGNE || {}).pushURL || ''), K_BELL = 'pdc_salon_alertes', known = 0, lastToast = 0;
 
   function ls(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lset(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} }
@@ -30,9 +31,57 @@
   }
   function me() { return window.PDCOnline.name(); }
 
+  // ---------- Notifications : seulement si le joueur les a acceptées, salon par salon ----------
+  // Le service worker (sw.js) lit les nouveautés et les affiche. Sans pushURL, il n'est réveillé que par cette page, qu'Android met en pause
+  // environ une minute après qu'on l'a quittée. Avec pushURL (notifications/Code.gs), il est réveillé même application fermée.
+  function bells() { return list(K_BELL).filter(function (k) { return k === COMMON || PRIVATE.test(k); }); }
+  function bell() { return canNotify() && Notification.permission === 'granted' && bells().indexOf(club) >= 0; }
+  function canNotify() { return 'Notification' in window && 'serviceWorker' in navigator && !!window.caches; }
+  function share() {   // ce que le service worker doit savoir
+    if (!canNotify()) return Promise.resolve();
+    var names = {}; rooms().forEach(function (q) { names[q.k] = q.n; });
+    var o = { db: DB, id: id, no: hidden(), salons: Notification.permission === 'granted' ? bells().map(function (k) { return { k: k, n: k === COMMON ? 'Salon commun' : names[k] || 'Salon privé', c: k === COMMON, vu: +ls(K_SEEN + k) || 0 }; }) : [] };
+    return caches.open('pdctest-notif').then(function (c) { return c.put('./etat', new Response(JSON.stringify(o))); }).catch(function () {});
+  }
+  function ask4(b) { return fetch(PUSH, { method: 'POST', body: JSON.stringify(b) }).then(function (r) { return r.json(); }); }
+  function subscribe() {   // abonnement aux réveils application fermée
+    if (!PUSH || !canNotify() || !window.PushManager) return Promise.resolve();
+    return navigator.serviceWorker.ready.then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (s) {
+        if (!bells().length || Notification.permission !== 'granted') { if (!s) return; return ask4({ a: 'couper', id: id, adresse: s.endpoint }).catch(function () {}).then(function () { return s.unsubscribe(); }); }
+        return (s ? Promise.resolve(s) : fetch(PUSH).then(function (r) { return r.json(); }).then(function (r) {
+          var t = atob(String(r.cle).replace(/-/g, '+').replace(/_/g, '/')), a = new Uint8Array(t.length); for (var i = 0; i < t.length; i++) a[i] = t.charCodeAt(i);
+          return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: a });
+        })).then(function (q) { return ask4({ a: 'abonner', id: id, adresse: q.endpoint, salons: bells() }); }).then(function (r) { if (!r || !r.ok) throw new Error('refus'); });
+      });
+    });
+  }
+  function signal(type) { if (PUSH) ask4({ a: 'signal', id: id, salon: club, type: type }).catch(function () {}); }
+  function setBells(a) { lset(K_BELL, a.length ? JSON.stringify(a) : ''); return share().then(subscribe); }
+  function toggleBell() {
+    if (bell()) { setBells(bells().filter(function (k) { return k !== club; })).catch(function () {}); toast('Notifications coupées pour ce salon'); draw(true); return; }
+    Notification.requestPermission().then(function (p) {
+      if (p !== 'granted') { draw(true); return; }
+      var k = club; setBells([k].concat(bells().filter(function (q) { return q !== k; }))).then(function () { toast('Notifications activées'); }, function () { toast('Activées, mais seulement juste après avoir quitté l\'application'); });
+      draw(true);
+    });
+  }
+  function bellHtml() {
+    if (!canNotify()) return '';
+    if (Notification.permission === 'denied') return '<div class="pg-hint" style="margin-top:10px">🔕 Les notifications sont bloquées sur ce téléphone. Pour les permettre : paramètres d\'Android, Applications, puis cette application ou Chrome, Notifications.</div>';
+    var on = bell();
+    return '<button type="button" class="tool-btn pg-add" style="margin-top:10px" data-a="bell" aria-pressed="' + on + '">' + (on ? '🔔 Notifications activées · toucher pour couper' : '🔕 M\'avertir des nouveaux messages') + '</button><div class="pg-hint" style="margin-top:6px">' +
+      (PUSH ? 'Messages, défis et joueurs qui veulent jouer dans ce salon, même application fermée.' : 'Messages, défis et joueurs qui veulent jouer dans ce salon, pendant environ une minute après avoir quitté l\'application. Application fermée : pas encore possible.') + '</div>';
+  }
+  function news() {   // une nouveauté est arrivée par la liaison directe
+    var M = msgs().filter(function (q) { return q.t > known && q.i !== id; }); if (M.length) known = M[M.length - 1].t;
+    if (document.hidden) { if (bell() && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ pdc: 'verif' }); return; }
+    if (M.length && !shown() && !document.body.classList.contains('live-match') && !document.body.classList.contains('cam-on') && Date.now() - lastToast > 15000) { lastToast = Date.now(); var q = M[M.length - 1]; toast(q.n + ' : ' + q.x.slice(0, 60)); }
+  }
+
   // ---------- Liaison ----------
   function start() {
-    if (!inside || !club || !DB || !me() || document.hidden || src || state === 'open') return;
+    if (!inside || !club || !DB || !me() || document.hidden && !bell() || src || state === 'open') return;
     clearTimeout(retryT); state = 'open'; draw();
     beat().then(function () {
       if (state !== 'open') return;
@@ -40,6 +89,7 @@
       var s = src = new EventSource(url(''));
       s.addEventListener('put', function (e) { if (s === src) apply(e, false); });
       s.addEventListener('patch', function (e) { if (s === src) apply(e, true); });
+      s.addEventListener('keep-alive', function () { alive = Date.now(); });
       s.addEventListener('cancel', function () { if (s === src) stop('refus'); });
       s.onerror = function () { if (s === src && s.readyState === 2) { stop('reseau'); retry(); } };
       clearInterval(beatT); beatT = setInterval(function () { beat().catch(function (e) { if (e.code === 401 || e.code === 403) stop('refus'); }); check(); }, BEAT);
@@ -59,10 +109,11 @@
   function bye() { if (inside && club && id && (state === 'on' || state === 'open')) call('DELETE', 'membres/' + id, undefined, true).catch(function () {}); }
   function apply(e, patch) {
     var m; try { m = JSON.parse(e.data); } catch (er) { return; }
+    alive = Date.now();
     var path = String(m.path || '/').split('/').filter(Boolean);
     if (patch) Object.keys(m.data || {}).forEach(function (k) { put(path.concat(k.split('/')), m.data[k]); }); else put(path, m.data);
-    if (first) { first = false; wanted = {}; tidy(); people().forEach(function (p) { wanted[p.id] = p.w; }); }
-    check(); draw(); note();
+    if (first) { first = false; wanted = {}; tidy(); people().forEach(function (p) { wanted[p.id] = p.w; }); known = now(); }
+    news(); check(); draw(); note();
   }
   function put(path, v) {
     if (!path.length) { data = v && typeof v === 'object' ? v : {}; return; }
@@ -150,6 +201,7 @@
         '<button type="button" class="pg-go" style="margin-top:0" data-a="want" id="sl-want"></button><div class="pg-label">En ligne</div><div class="pg-hint">Touchez « Défier » : l\'autre reçoit la demande et, s\'il accepte, la partie démarre toute seule.</div><div id="sl-people"></div>' +
         '<div class="pg-label">Tchat</div><div class="sl-msgs" id="sl-msgs" aria-live="polite"></div><div class="ol-join"><input class="text-field sl-in" id="sl-msg" maxlength="200" autocomplete="off" placeholder="Votre message" aria-label="Votre message"><button type="button" class="tool-btn primary" data-a="say">Envoyer</button></div>' +
         '<div class="pg-hint" style="margin-top:8px">' + (pr ? 'Les messages sont lus par ceux qui ont le lien du salon' : 'Salon ouvert à toute personne qui a l\'application : n\'y écrivez rien de personnel. Les messages sont publics') + ' et s\'effacent après sept jours. On ne voit que les joueurs qui ont l\'application ouverte, dans ce salon.</div>' +
+        bellHtml() +
         '<div class="ol-two">' + (pr ? '<button type="button" class="tool-btn" data-a="forget">Retirer ce salon</button>' : '<button type="button" class="tool-btn" data-a="invite">Inviter un joueur</button>') + '<button type="button" class="tool-btn" data-a="quit">Me déconnecter</button></div>' +
         (hidden().length ? '<button type="button" class="tool-btn pg-add" style="margin-top:8px" data-a="unhide">Réafficher les joueurs masqués (' + hidden().length + ')</button>' : '');
       ov.innerHTML = h + '</div>'; var i = document.getElementById('sl-msg'); if (i) i.value = draft;
@@ -167,7 +219,7 @@
     var box = document.getElementById('sl-msgs'), M = msgs(), end = box.scrollTop + box.clientHeight > box.scrollHeight - 30, last = M.length ? M[M.length - 1].k : '';
     box.innerHTML = M.length ? M.map(function (q) { return '<div class="sl-m' + (q.i === id ? ' me' : '') + '"><small>' + esc(q.n) + ' · ' + hour(q.t) + '</small>' + linkCodes(q) + '</div>'; }).join('') : '<div class="pg-hint" style="margin:0">Aucun message.</div>';
     if (end || full) box.scrollTop = box.scrollHeight;
-    if (last) lset(K_SEEN + club, String(M[M.length - 1].t));
+    if (last && !document.hidden && +ls(K_SEEN + club) !== M[M.length - 1].t) { lset(K_SEEN + club, String(M[M.length - 1].t)); share(); }
   }
   // Un code ou un lien de partie écrit dans le tchat devient un bouton.
   function linkCodes(q) {
@@ -201,24 +253,25 @@
     var x = txt(draft, 200); if (!x) return;
     if (state !== 'on') { toast('Pas de liaison avec le salon'); return; }
     var i = document.getElementById('sl-msg'); draft = ''; i.value = '';
-    post(x).catch(function () { toast('Message non envoyé'); if (!draft) { draft = x; var j = document.getElementById('sl-msg'); if (j) j.value = x; } });
+    post(x).then(function () { signal('message'); }, function () { toast('Message non envoyé'); if (!draft) { draft = x; var j = document.getElementById('sl-msg'); if (j) j.value = x; } });
   }
   function onClick(e) {
     var b = e.target.closest('button'); if (!b) return; var a = b.dataset.a;
     if (b.dataset.c) { var p = people().filter(function (q) { return q.id === b.dataset.c; })[0]; if (p) challenge(p); }
     else if (b.dataset.j) { if (window.PDCOnline.status()) toast('Vous avez déjà une partie en ligne ouverte'); else { hide(); window.PDCOnline.openWith(b.dataset.j); } }
     else if (b.dataset.r) { if (b.dataset.r !== club) go(b.dataset.r); }
-    else if (b.dataset.h) { if (confirm('Masquer ce joueur ? Vous ne verrez plus ses messages ni ses défis.')) { lset(K_HIDE, JSON.stringify([b.dataset.h].concat(hidden()).slice(0, 100))); check(); draw(true); note(); } }
-    else if (a === 'unhide') { lset(K_HIDE, ''); draw(true); note(); }
+    else if (b.dataset.h) { if (confirm('Masquer ce joueur ? Vous ne verrez plus ses messages ni ses défis.')) { lset(K_HIDE, JSON.stringify([b.dataset.h].concat(hidden()).slice(0, 100))); share(); check(); draw(true); note(); } }
+    else if (a === 'unhide') { lset(K_HIDE, ''); share(); draw(true); note(); }
+    else if (a === 'bell') toggleBell();
     else if (a === 'new') { making = making !== true; draw(true); var i = document.getElementById('sl-new'); if (i) { i.focus(); i.select(); } }
     else if (a === 'create') create();
-    else if (a === 'forget') { if (confirm('Retirer ce salon de votre liste ? Il faudra le lien pour y revenir.')) { var old = club; go(COMMON); lset(K_ROOMS, JSON.stringify(rooms().filter(function (q) { return q.k !== old; }))); draw(true); } }
+    else if (a === 'forget') { if (confirm('Retirer ce salon de votre liste ? Il faudra le lien pour y revenir.')) { var old = club; go(COMMON); lset(K_ROOMS, JSON.stringify(rooms().filter(function (q) { return q.k !== old; }))); setBells(bells().filter(function (k) { return k !== old; })).catch(function () {}); draw(true); } }
     else if (a === 'copylink') { if (navigator.clipboard) navigator.clipboard.writeText(link()).then(function () { toast('Lien copié'); }, function () { toast('Copie impossible sur ce téléphone'); }); }
     else if (a === 'close') hide();
     else if (a === 'enter') enter();
     else if (a === 'say') say();
-    else if (a === 'want') { want = want ? 0 : Date.now(); draw(); beat().catch(function () { toast('Pas de liaison avec le salon'); }); }
-    else if (a === 'quit') { bye(); want = 0; stop(); inside = false; lset(K_IN, ''); draw(true); }
+    else if (a === 'want') { want = want ? 0 : Date.now(); draw(); beat().then(function () { if (want) signal('jouer'); }, function () { toast('Pas de liaison avec le salon'); }); }
+    else if (a === 'quit') { bye(); want = 0; stop(); inside = false; lset(K_IN, ''); setBells([]).catch(function () {}); draw(true); }
     else if (a === 'invite') {
       var q = room(), u = link(), t = '🎯 ' + me() + ' vous invite ' + (q ? 'dans son salon de fléchettes « ' + q.n + ' »' : 'dans le salon de fléchettes') + ' pour jouer en ligne. Touchez le lien pour entrer.';
       if (navigator.share) navigator.share({ title: 'Salon de fléchettes', text: t, url: u }).catch(function () {}); else window.open('https://wa.me/?text=' + encodeURIComponent(t + '\n' + u), '_blank', 'noopener');
@@ -233,17 +286,28 @@
     go(k); open();
   }
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { if (window.PDCOnline.status()) return; bye(); stop(); } else start();
+    if (document.hidden) { if (window.PDCOnline.status() || bell()) return; bye(); stop(); return; }
+    if (state === 'on' && Date.now() - alive > 45000) stop();   // Android a mis la page en pause : la liaison est à refaire
+    if (state === 'on') { beat().catch(function () {}); check(); } else start();
+    draw(true);
+    if (shown()) clearShown();
+  });
+  function clearShown() { if (canNotify()) navigator.serviceWorker.ready.then(function (r) { return r.getNotifications(); }).then(function (a) { a.forEach(function (n) { if (n.data && n.data.k === club) n.close(); }); }).catch(function () {}); }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) {   // notification touchée
+    var k = e.data && e.data.pdc === 'salon' && e.data.k; if (!k || document.body.classList.contains('live-match') || window.PDCOnline.status()) return;
+    if (k !== club && (k === COMMON || rooms().some(function (q) { return q.k === k; }))) go(k);
+    if (!e.data.defi) open();
   });
   window.addEventListener('pagehide', bye);
   window.addEventListener('hashchange', fromLink);
-  window.PDCSalon = { open: open, ready: function () { return state === 'on'; }, say: post, changed: function () { if (state === 'on') { beat().catch(function () {}); check(); } } };
+  window.PDCSalon = { open: open, ready: function () { return state === 'on'; }, say: function (x) { return post(x).then(function (r) { signal('message'); return r; }); }, changed: function () { if (state === 'on') { beat().catch(function () {}); check(); } } };
   function init() {
     var t = document.getElementById('home-salon'); if (t) t.addEventListener('click', open);
     id = ls(K_ID); if (!/^[A-Z0-9]{16}$/.test(id)) { id = rnd(16); lset(K_ID, id); }
     club = ls(K_CLUB); inside = ls(K_IN) === '1' || club === COMMON && !!me(); if (inside) lset(K_IN, '1');   // déjà entré avec l'ancien code
     if (!room()) club = COMMON;
     fromLink(); start();
+    share(); if (bells().length) subscribe().catch(function () {});   // l'adresse d'abonnement peut changer : on la confirme à chaque ouverture
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

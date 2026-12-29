@@ -1,0 +1,14 @@
+NOTIFICATIONS APPLICATION FERMÉE : INSTALLATION (une seule fois, de préférence sur un ordinateur)
+==============================================================================================
+
+Gratuit, sans carte bancaire. Il faut seulement un compte Google.
+
+  1. Ouvrir https://script.google.com/create
+  2. Effacer le texte affiché, coller tout le contenu de Code.gs, puis enregistrer (icône disquette).
+  3. « Déployer » > « Nouveau déploiement ». Roue dentée : « Application Web ».
+       Exécuter en tant que : Moi          Qui a accès : Tout le monde
+  4. « Déployer », puis « Autoriser l'accès » et choisir son compte. Google affiche « application non validée », car le script est personnel :
+     « Paramètres avancés », puis « Accéder à… ». L'autorisation demandée sert à se connecter à un service externe.
+  5. Copier l'« URL de l'application Web » (elle se termine par /exec) et la mettre dans test/config.js, ligne pushURL.
+
+Arrêter : dans le script, « Déployer » > « Gérer les déploiements » > archiver. L'application continue de marcher sans ces notifications.
