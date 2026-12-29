@@ -10,7 +10,7 @@
   // Jusqu'à trois caméras : video, stream, track, H, zoom, byHand, tracker et roi sont ceux de l'œil courant (voir within).
   var box = null, video = null, stream = null, track = null, timer = null, lock = null, api = null, isOpen = false, session = 0;
   var H = null, tracker = null, darts = [], mode = 'calib', drag = -1, zoom = 1, last = null, busy = false, editIdx = -1, editMult = 1, visitClosed = false, waiting = false, starting = false, byHand = false, liveT = null, tapT = null, tapI = -1, quick = false, chosen = null;
-  var SW = '<button type="button" data-vs="c" class="">⌨ Saisie classique</button><button type="button" data-vs="v" class="on">🎥 Vidéo</button>';
+  var SW = '<button type="button" data-vs="c" class=""><i class="ic ic-keys"></i> Saisie classique</button><button type="button" data-vs="v" class="on"><i class="ic ic-video"></i> Vidéo</button>';
   var cvF = document.createElement('canvas'), cvS = document.createElement('canvas'), roi = null;
   var KEYS = ['video', 'stream', 'track', 'H', 'zoom', 'byHand', 'tracker', 'roi'], eyes = [], eye = null, shown = null, fusion = null, seen = [], cams = [];
 

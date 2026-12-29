@@ -68,9 +68,9 @@
   }
   function bellHtml() {
     if (!canNotify()) return '';
-    if (Notification.permission === 'denied') return '<div class="pg-hint" style="margin-top:10px">🔕 Les notifications sont bloquées sur ce téléphone. Pour les permettre : paramètres d\'Android, Applications, puis cette application ou Chrome, Notifications.</div>';
+    if (Notification.permission === 'denied') return '<div class="pg-hint" style="margin-top:10px"><i class="ic ic-belloff"></i> Les notifications sont bloquées sur ce téléphone. Pour les permettre : paramètres d\'Android, Applications, puis cette application ou Chrome, Notifications.</div>';
     var on = bell();
-    return '<button type="button" class="tool-btn pg-add" style="margin-top:10px" data-a="bell" aria-pressed="' + on + '">' + (on ? '🔔 Notifications activées · toucher pour couper' : '🔕 M\'avertir des nouveaux messages') + '</button><div class="pg-hint" style="margin-top:6px">' +
+    return '<button type="button" class="tool-btn pg-add" style="margin-top:10px" data-a="bell" aria-pressed="' + on + '">' + (on ? '<i class="ic ic-bell"></i> Notifications activées · toucher pour couper' : '<i class="ic ic-belloff"></i> M\'avertir des nouveaux messages') + '</button><div class="pg-hint" style="margin-top:6px">' +
       (PUSH ? 'Messages, défis et joueurs qui veulent jouer dans ce salon, même application fermée.' : 'Messages, défis et joueurs qui veulent jouer dans ce salon, pendant environ une minute après avoir quitté l\'application. Application fermée : pas encore possible.') + '</div>';
   }
   function news() {   // une nouveauté est arrivée par la liaison directe
@@ -205,7 +205,7 @@
       if (!inRoom) h += '<div class="pg-hint">' + (pr ? 'Vous êtes invité dans ce salon.' : 'Voyez qui est en ligne et lancez une partie à distance.') + ' Aucun code à taper : indiquez votre nom et entrez.</div>' +
         '<div class="pg-label">Votre nom</div><input class="text-field" id="sl-name" maxlength="14" autocomplete="off" placeholder="Prénom ou pseudo" aria-label="Votre nom" value="' + esc(me()) + '"><button type="button" class="pg-go" data-a="enter">Entrer</button>' +
         (pr ? '' : '<div class="pg-hint" style="margin-top:12px">Votre nom et vos messages sont visibles par toute personne qui a l\'application.</div>');
-      else h += '<div class="sl-tabs">' + [{ k: COMMON, n: 'Salon commun' }].concat(rooms()).map(function (q) { return '<button type="button" class="pick-chip' + (q.k === club ? ' on' : '') + '" data-r="' + q.k + '" aria-pressed="' + (q.k === club) + '">' + (q.k === COMMON ? '' : '🔒 ') + esc(q.n) + '</button>'; }).join('') + '<button type="button" class="pick-chip" data-a="new">+ Créer un salon privé</button></div>' +
+      else h += '<div class="sl-tabs">' + [{ k: COMMON, n: 'Salon commun' }].concat(rooms()).map(function (q) { return '<button type="button" class="pick-chip' + (q.k === club ? ' on' : '') + '" data-r="' + q.k + '" aria-pressed="' + (q.k === club) + '">' + (q.k === COMMON ? '' : '<i class="ic ic-lock"></i> ') + esc(q.n) + '</button>'; }).join('') + '<button type="button" class="pick-chip" data-a="new">+ Créer un salon privé</button></div>' +
         (making === 'refus' ? '<div class="ol-stat err" role="alert">' + NOT_YET + '</div>' : making ? '<div class="ol-stat"><div class="pg-label" style="margin-top:0">Nom du salon privé</div><div class="ol-join"><input class="text-field sl-in" id="sl-new" maxlength="24" autocomplete="off" aria-label="Nom du salon privé" value="' + esc('Salon de ' + me()) + '"><button type="button" class="tool-btn primary" data-a="create">Créer</button></div><div class="pg-hint" style="margin:8px 0 0">Seules les personnes à qui vous envoyez le lien pourront entrer.</div></div>' : '') +
         '<div class="ol-stat" id="sl-stat" role="status" hidden></div>' +
         (pr ? '<div class="ol-two" style="margin:0 0 10px"><button type="button" class="tool-btn primary" data-a="invite">Inviter par un lien</button><button type="button" class="tool-btn" data-a="copylink">Copier le lien</button></div>' : '') +
@@ -284,7 +284,7 @@
     else if (a === 'want') { want = want ? 0 : Date.now(); draw(); beat().then(function () { if (want) signal('jouer'); }, function () { toast('Pas de liaison avec le salon'); }); }
     else if (a === 'quit') { bye(); want = 0; stop(); inside = false; lset(K_IN, ''); setBells([]).catch(function () {}); draw(true); }
     else if (a === 'invite') {
-      var q = room(), u = link(), t = '🎯 ' + me() + ' vous invite ' + (q ? 'dans son salon de fléchettes « ' + q.n + ' »' : 'dans le salon de fléchettes') + ' pour jouer en ligne. Touchez le lien pour entrer.';
+      var q = room(), u = link(), t = me() + ' vous invite ' + (q ? 'dans son salon de fléchettes « ' + q.n + ' »' : 'dans le salon de fléchettes') + ' pour jouer en ligne. Touchez le lien pour entrer.';
       if (navigator.share) navigator.share({ title: 'Salon de fléchettes', text: t, url: u }).catch(function () {}); else window.open('https://wa.me/?text=' + encodeURIComponent(t + '\n' + u), '_blank', 'noopener');
     }
   }

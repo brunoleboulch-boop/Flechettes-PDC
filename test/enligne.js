@@ -566,7 +566,7 @@
   }
   function keepCode() { var i = document.getElementById('ol-codein'); if (i) pend = cleanCode(i.value); }
   function share() {
-    var t = '🎯 ' + name() + ' vous invite à une partie de fléchettes en ligne (' + S.opts.game + '). Code : ' + S.code, u = link();
+    var t = name() + ' vous invite à une partie de fléchettes en ligne (' + S.opts.game + '). Code : ' + S.code, u = link();
     if (navigator.share) { navigator.share({ title: 'Fléchettes PDC', text: t, url: u }).catch(function () {}); return; }
     window.open('https://wa.me/?text=' + encodeURIComponent(t + '\n' + u), '_blank', 'noopener');
   }

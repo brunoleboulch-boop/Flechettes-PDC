@@ -13,7 +13,7 @@
   function click(s) { var b = seen(s); if (b) b.click(); return !!b; }
   function live() { return document.body.classList.contains('live-match'); }
   function cam() { return window.PDCCamera && window.PDCCamera.isOpen(); }
-  var OVER = ['#pt-ov.show', '#pt-panel.show', '.ol-ov.show', '#snd-modal.open', '#qr-modal.open'];   // fenêtres posées par-dessus la page
+  var OVER = ['#cx-ov.show', '#pt-ov.show', '#pt-panel.show', '.ol-ov.show', '#snd-modal.open', '#qr-modal.open'];   // fenêtres posées par-dessus la page
   var STEP = {   // boutons « Retour » propres à chaque page, du plus profond au moins profond
     drill: '#view-drill [data-act="opts-back"], #view-drill [data-act="leave"], #view-drill [data-act="screen-solo"], #view-drill [data-act="screen-hub"]',
     records: '#view-records .rec-back',
@@ -32,6 +32,7 @@
   function toast(t) { if (window.PDCToast) window.PDCToast(t); }
 
   function back() {
+    if ($('#cx-ov.show')) { $('#cx-close').click(); return; }   // liste de choix, toujours au premier plan
     if (cam()) { window.PDCCamera.back(); return; }
     var pt = $('#pt-ov.show'), v = nav.current();
     if (pt) { $('#pt-skip').click(); return; }   // passe la photo : la partie continue
