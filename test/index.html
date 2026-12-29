@@ -21,6 +21,7 @@ S.setItem=function(k,v){return this===L?s.call(this,P+k,v):s.call(this,k,v);};
 S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catch(e){}})();
 </script>
 <script src="config.js"></script>
+<script src="graphiques.js"></script>
 <link rel="icon" type="image/png" sizes="48x48" href="icons/test-cible-favicon-48.png">
 <link rel="apple-touch-icon" href="icons/test-cible-apple-180.png">
 <script>try{localStorage.removeItem('pdc_theme');}catch(e){}</script><!-- COPIE DE TEST : plus de bouton de thème, tout le monde repasse au thème sombre -->
@@ -763,7 +764,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261230-0100-test">
+<meta name="pdc-build" content="20261230-0200-test">
 </head>
 <body>
 <script src="ouverture.js"></script>
@@ -978,6 +979,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         <tbody id="x501t-bodyRows"></tbody>
       </table>
     </div>
+    <div id="x501t-graph"></div>
     <p class="hint">Chaque partie démarre au score choisi en haut (301, 501 ou 701) ; les records du tableau ne comptent que pour le 501. À chaque tour, le joueur dont la case est en couleur saisit le total de sa volée (0 à 180) puis valide. « Retour » annule la dernière volée ; « Voir le tableau » affiche toutes les manches, que l'on peut corriger. Un score qui passe sous 0 ou tombe à 1 est refusé (« buisson »). Sortie affichée entre 2 et 170, toujours sur double.</p>
     <p class="hint" id="x501t-freezeHint" style="display:none;">Freeze : un joueur ne peut pas finir tant que le reste à faire de son partenaire est supérieur à la somme des restes des deux adversaires. En cas d'égalité parfaite, la sortie est autorisée. Une sortie refusée apparaît barrée en bleu et ne compte pas. L'équipe gagne quand ses deux joueurs sont à zéro. Les records ne sont pas enregistrés dans ce mode.</p>
   </div>
@@ -2967,6 +2969,21 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
 
     // --- Sauvegarde automatique de la partie en cours ---
     var STATE_KEY = 'pdc_x501table_state';
+    // COPIE DE TEST : dès qu'un joueur a fini, la partie est gardée pour les graphiques ; une correction la met à jour
+    var graphId = '', graphSig = null, graphBox = document.getElementById('x501t-graph');
+    function keepGraph() {
+      if (!window.PDCGraph || !graphBox) return;
+      var sim = simulate(), w = -1, cols = sim.order.filter(function(c){ return sim.st[c].rounds; });
+      cols.forEach(function(c, i){ if (sim.st[c].finished && (w < 0 || sim.st[c].rounds < sim.st[cols[w]].rounds)) w = i; });
+      var s = w < 0 ? [] : cols.map(function(c){ var v = []; sim.st[c].cells.forEach(function(x){ var n = parseInt(x.input.value, 10), done = v.reduce(function(a, b){ return a + Math.max(0, b); }, 0) >= START_SCORE; if (!done && n >= 0 && n <= 180) v.push(x.bust || x.freeze ? -1 : n); }); return { n: nameOfCol(c), v: [v] }; });
+      var sig = s.length ? JSON.stringify([START_SCORE, s]) : ''; if (sig === graphSig) return;
+      graphSig = sig;
+      if (!s.length) { if (graphId) window.PDCGraph.drop(graphId); graphBox.innerHTML = ''; return; }
+      if (!graphId) graphId = 'tab' + Date.now().toString(36);
+      window.PDCGraph.save({ id: graphId, k: 'tab', g: START_SCORE, w: w, s: s });
+      graphBox.innerHTML = window.PDCGraph.host('match', graphId); window.PDCGraph.mount(graphBox);
+    }
+    document.getElementById('x501t-reset').addEventListener('click', function(){ graphId = ''; graphSig = null; });
     function persist() {
       try {
         var players = [];
@@ -2979,7 +2996,8 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
           });
           players.push({ name: nameInput.value, locked: nameInput.readOnly, vals: vals });
         });
-        localStorage.setItem(STATE_KEY, JSON.stringify({ rounds: bodyRows.children.length, players: players, freeze: freezeOn, pairing: pairingSel.value }));
+        keepGraph();
+        localStorage.setItem(STATE_KEY, JSON.stringify({ rounds: bodyRows.children.length, players: players, freeze: freezeOn, pairing: pairingSel.value, gid: graphId }));
       } catch(e) {}
     }
     function restore() {
@@ -2987,6 +3005,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       try { st = JSON.parse(localStorage.getItem(STATE_KEY)); } catch(e) {}
       if (!st || !Array.isArray(st.players) || !st.players.length) return;
       playersStrip.querySelectorAll('.player-card').forEach(function(c){ removeColumn(c.dataset.col); });
+      graphId = st.gid || '';
       playerCount = 0;
       while (bodyRows.children.length < (st.rounds || 0)) addRound();
       st.players.forEach(function(p){
@@ -3023,6 +3042,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       markStart(); updateAllTotals();
     });
     markStart(); updateAllTotals();
+    try { keepGraph(); } catch(e) {}
   })();
 
   // ---------- Moteur de checkout partagé (X01 clavier + Cricket bull) ----------
@@ -4822,6 +4842,21 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         try { TeamRoster.getAll().forEach(function(g){ if (k(g.members) === k(M.teams[p])) Records.submit(rec + M.start, g.name, teamMetrics(p)); }); } catch(e) {}
       });
     }
+    // COPIE DE TEST : toutes les volées du match, pour les graphiques (graphiques.js). Une volée « bust » vaut -1.
+    function volleys(C, winner) {
+      return { g: M.start, w: winner, s: M.names.map(function(nm, p){
+        var o = { n: nm, v: [] }; if (M.teams) { o.m = M.teams[p].slice(); o.q = []; }
+        C.legs.forEach(function(L){
+          var v = [], q = '';
+          L.cells.forEach(function(cr, r){
+            var c = cr[p]; if (!c || (c.st !== 'ok' && c.st !== 'win' && c.st !== 'bust')) return;
+            v.push(c.st === 'bust' ? -1 : c.v); if (M.teams) q += M.teams[p].indexOf(thrower(L.idx, r, p));
+          });
+          o.v.push(v); if (o.q) o.q.push(q);
+        });
+        return o;
+      }) };
+    }
     function finish() {
       var C = calc(); if (!C.over) return;
       var n = N(), pts = zeros(n), vol = zeros(n), best = zeros(n), co = zeros(n), c180 = zeros(n), c100 = zeros(n);
@@ -4844,7 +4879,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         try { if (typeof Suivi !== 'undefined' && Suivi && vol[p] >= 3 && avg[p] > 0) Suivi.addResult(nm, rec === 'tr-' ? 'comp' : 'jeu', { a: avg[p], n: vol[p] }); } catch(e) {}
       });
       var winner = 0; C.w.forEach(function(x, p){ if (x >= M.need) winner = p; });
-      var res = { legs: C.w, avg: avg, names: M.names.slice(), pts: pts, vol: vol, best: best, co: co, c180: c180, c100: c100, winner: winner, start: M.start, mem: mem };
+      var res = { legs: C.w, avg: avg, names: M.names.slice(), pts: pts, vol: vol, best: best, co: co, c180: c180, c100: c100, winner: winner, start: M.start, mem: mem, log: volleys(C, winner) };
       var cb = cbs; teardown(true);
       cb.onFinish(res);
     }
@@ -5210,7 +5245,8 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       if (cs) h += '<div class="t-avg" style="font-weight:700;">' + (cs.kind === 'match' ? 'En cours sur une autre cible' : (T.teams ? 'Une des équipes est' : 'Un des joueurs est') + ' en match sur une autre cible') + '</div>' +
         (cs.kind === 'match' ? '<div class="t-actions"><button class="tool-btn" data-act="unclaim" data-id="' + m.id + '">Libérer le match</button></div>' : '');
       else if (m.playable) h += '<div class="t-actions"><button class="tool-btn primary" data-act="play" data-id="' + m.id + '">Jouer</button><button class="tool-btn" data-act="manual" data-id="' + m.id + '">Saisir le résultat</button></div>';
-      else if (r && m.editable) h += '<div class="t-actions"><button class="tool-btn" data-act="manual" data-id="' + m.id + '">Modifier le résultat</button></div>';
+      else if (r && m.editable) h += '<div class="t-actions"><button class="tool-btn" data-act="manual" data-id="' + m.id + '">Modifier le résultat</button>' + (graphOf(m) ? '<button class="tool-btn" data-act="graph" data-id="' + m.id + '">Graphique</button>' : '') + '</div>';
+      else if (graphOf(m)) h += '<div class="t-actions"><button class="tool-btn" data-act="graph" data-id="' + m.id + '">Graphique</button></div>';
       return h + '</div>';
     }
     function statusChip(s) { return s === 'q' ? '<span class="t-chip q">Qualifié</span>' : (s === 'e' ? '<span class="t-chip e">Éliminé</span>' : ''); }
@@ -5268,12 +5304,15 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         h += '<div class="t-struct" style="margin:0 0 10px;text-align:center;">Phase de poules : ' + pr.done + ' / ' + pr.total + ' matchs joués</div>';
       }
       h += nextHtml();
+      var nLive = Object.keys(graphs).filter(function(k){ return T.results[k] && T.results[k].src === 'live'; }).length;
+      if (nLive && ph === 'done') h += window.PDCGraph.host('tour', T.id);
       var tabs = [['pools', 'Poules'], ['ko', 'Tableau']]; if (T.con) tabs.push(['con', 'Consolante']);
       if (!tabs.some(function(t){ return t[0] === ui.tab; })) ui.tab = 'pools';
       h += '<div class="game-tabs">' + tabs.map(function(t){ return '<button class="game-tab' + (ui.tab === t[0] ? ' active' : '') + '" data-act="tab" data-t="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
       if (ui.tab === 'pools') T.pools.forEach(function(p){ h += poolHtml(p); });
       else if (ui.tab === 'ko') h += bracketHtml(TE.koView(T), 'Le tableau final sera établi à la fin des poules.');
       else h += bracketHtml(TE.conView(T), 'La consolante sera établie à la fin des poules.');
+      if (nLive && ph !== 'done') h += window.PDCGraph.host('tour', T.id);
       h += '<div class="card" style="margin-top:16px;"><div class="util-row wrap"><button class="tool-btn" data-act="wa">Envoyer sur WhatsApp</button><button class="tool-btn" data-act="copy">Copier le récapitulatif</button><button class="tool-btn" data-act="newt">Nouveau tournoi</button></div>';
       if (T.ko) h += '<details style="margin-top:10px;"><summary class="hint" style="margin:0;cursor:pointer;">Corrections</summary><p class="hint" style="text-align:left;">Si un résultat de poule est faux, revenez aux poules : le tableau final et la consolante sont alors effacés, puis recréés quand les poules sont terminées.</p><button class="tool-btn" data-act="backpools">Revenir aux poules</button></details>';
       return h + '</div>';
@@ -5323,13 +5362,27 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         h += '<div class="stat-line"><span>' + esc(x[0]) + '</span><span>' + x[1] + ' manche' + (x[1] > 1 ? 's' : '') + (x[2] !== null ? ' · moy. ' + fmtNum(x[2]) : '') + '</span></div>';
         if (mem && mem[i]) mem[i].forEach(function(y){ h += '<div class="stat-line t-mem"><span>' + esc(y.name) + '</span><span>moy. ' + fmtNum(y.avg) + ' · meilleure volée ' + y.best + '</span></div>'; });
       });
-      h += '</div><button class="tool-btn primary" style="width:100%;margin-top:16px;" data-act="cancel">Retour au tournoi</button>';
+      h += '</div>' + (ui.result.gid ? window.PDCGraph.host('match', ui.result.gid) : '') + '<button class="tool-btn primary" style="width:100%;margin-top:16px;" data-act="cancel">Retour au tournoi</button>';
       return h;
     }
+
+    // ----- Graphiques (graphiques.js) : seuls les matchs saisis volée par volée sur cet appareil en ont un -----
+    function graphInfo() {
+      var ids = Object.keys(T.results), live = {}, pd = TE.podium(T);
+      ids.forEach(function(k){ if (T.results[k].src === 'live') live[k] = 1; });
+      return { id: T.id, live: live, played: ids.length, duo: !!T.teams, top: pd ? [pd.champion, pd.finalist].concat(pd.semis) : [] };
+    }
+    function graphOf(m) {
+      if (!m || !m.res || m.res.src !== 'live' || !window.PDCGraph) return null;
+      return graphs[m.id] || null;
+    }
+    var graphs = {};
+    function readGraphs() { graphs = {}; if (T && window.PDCGraph) window.PDCGraph.ofTour(T.id).forEach(function(g){ graphs[g.mid] = g.id; }); }
 
     // ----- Affichage -----
     function render() {
       if (ui.screen === 'live') return;
+      readGraphs();
       root.style.display = ''; liveBox.style.display = 'none';
       var h = '';
       if (ui.screen === 'setup') h = setupHtml();
@@ -5340,6 +5393,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       else if (T) { ui.screen = 'run'; if (TE.phase(T) === 'done') archive(T); h = runHtml(); }
       else { ui.screen = 'setup'; h = setupHtml(); }
       root.innerHTML = h;
+      if (T && window.PDCGraph) window.PDCGraph.mount(root, graphInfo());
       lastSig = sigNow();
       if (ui.screen === 'setup') renderNames();
     }
@@ -5357,6 +5411,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var id = T.live && T.live.id; T.live = null;
       moveOut(); ui.screen = 'result'; ui.result = { id: id, mem: res.mem };
       var err = id ? TE.record(T, id, res.legs[0], res.legs[1], res.avg, 'live') : 'Match introuvable.';
+      if (!err) try { res.log.k = 'comp'; res.log.tid = T.id; res.log.mid = id; res.log.label = TE.find(T, id).label; ui.result.gid = window.PDCGraph.save(res.log); } catch(e) {}
       saveT();
       if (!err) pushResult(id);
       release(id);
@@ -5540,6 +5595,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
           draft.game = parseInt(d.g, 10); saveDraft();
           document.querySelectorAll('#t-game-grid .score-mode-card').forEach(function(c){ c.classList.toggle('selected', c === b); });
           break;
+        case 'graph': var gm = TE.find(T, d.id), gi = graphOf(gm); if (gi) window.PDCGraph.open(gi, gm.a + ' – ' + gm.b); break;
         case 'tog':
           draft[d.k] = !draft[d.k]; saveDraft();
           b.classList.toggle('on', draft[d.k]); b.setAttribute('aria-checked', draft[d.k] ? 'true' : 'false');
@@ -5818,7 +5874,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var add = root.querySelector('[data-act="addp"]'); if (add) add.style.display = d.names.length >= 4 ? 'none' : '';
     }
     function render() {
-      if (result) { root.innerHTML = resultHtml(); return; }
+      if (result) { root.innerHTML = resultHtml(); if (window.PDCGraph) window.PDCGraph.mount(root); return; }
       d = d || loadDraft();
       root.innerHTML = setupHtml();
       renderNames();
@@ -5852,7 +5908,9 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       launch(f.names, 0);
     }
     function onQuit() { setLive(false); render(); }
+    function keepGraph(res, k) { try { res.log.k = k; res.gid = window.PDCGraph.save(res.log); } catch(e) {} }
     function onFinish(res) {
+      keepGraph(res, 'jeu');
       result = res;
       setLive(false);
       render();
@@ -5860,7 +5918,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
 
     // COPIE DE TEST : partie en ligne, pilotée par enligne.js.
     var NKEY = 'pdc_online_match';
-    function onlineEnd(res) { result = res; if (res) res.net = true; setLive(false); render(); }
+    function onlineEnd(res) { result = res; if (res) { res.net = true; keepGraph(res, 'net'); } setLive(false); render(); }
     api.online = {
       canResume: function(){ return PDCMatch.hasSaved('net', NKEY); },
       busy: function(){ return live; },
@@ -5902,6 +5960,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
           '<div class="res-row"><span>180</span><b class="num">' + r.c180[i] + '</b></div>' +
           '<div class="res-row"><span>Meilleur checkout</span><b class="num">' + (r.co[i] || '—') + '</b></div></div>';
       }).join('') + '</div>';
+      if (r.gid) h += window.PDCGraph.host('match', r.gid);
       h += '<button class="pg-go" data-act="rematch">↻ Revanche</button>' +
         '<div class="res-share"><button class="tool-btn" data-act="wa">Envoyer sur WhatsApp</button><button class="tool-btn" data-act="share">Partager / copier</button></div>' +
         '<button class="tool-btn pg-add" data-act="newgame">Nouvelle partie</button>' +
@@ -6919,6 +6978,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         dashRoot.innerHTML = h + '<div class="card dr-card"><p class="hint">Choisis ton prénom pour afficher tes moyennes.</p></div>';
         return;
       }
+      if (window.PDCGraph) h += window.PDCGraph.host('player', player);
       Suivi.CTX.forEach(function(c){
         var av = Suivi.average(player, c), ob = Suivi.objective(player, c), info = CTX_INFO[c], gap;
         if (!av) gap = 'Pas encore de moyenne : ' + (c === 'train' ? 'termine un exercice de score.' : (c === 'jeu' ? 'joue une partie libre.' : 'joue un match de tournoi.'));
@@ -6946,6 +7006,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       h += '</div><p class="hint dr-sync" id="dr-sync">' + esc(statusText()) + '</p>';
       if (dmsg) h += '<div class="dr-msg" role="status">' + esc(dmsg) + '</div>';
       dashRoot.innerHTML = h;
+      if (window.PDCGraph) window.PDCGraph.mount(dashRoot);
     }
     function setObj(ctx) {
       var inp = dashRoot.querySelector('[data-ctx-input="' + ctx + '"]');
