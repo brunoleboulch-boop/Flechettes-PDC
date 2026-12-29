@@ -73,5 +73,5 @@
   document.addEventListener('pointerup', first, true);
   window.addEventListener('load', function () { if (on()) setTimeout(load, 1500); });
 
-  window.PDCVoix = { say: say, stop: stop, on: on, setOn: setOn, parse: parse, ready: function () { return !!index; } };
+  window.PDCVoix = { say: say, stop: stop, on: on, setOn: setOn, busy: function () { return playing.length > 0; }, parse: parse, ready: function () { return !!index; } };
 })();
