@@ -4,7 +4,7 @@
      par la branche « salon » de la base du club, le temps de la partie (voir « Secours »).
    - Scores : le moteur de match est celui de l'application (PDCMatch). Chaque téléphone envoie la colonne de son joueur, en entier, à chaque
      changement et à chaque reconnexion : une coupure ne fait donc rien perdre.
-   - Image : la caméra n'est envoyée qu'après l'accord de celui qui a créé la partie. Elle s'éteint à la fin de la partie. Pas de son. */
+   - Image : la caméra n'est envoyée qu'après l'accord de celui qui a créé la partie. Elle s'éteint à la fin de la partie. Le son, à part, demande l'accord des deux (voir « Vocal »). */
 (function () {
   'use strict';
   var PROTO = 1, PREFIX = 'pdc-pornic-', K_SESS = 'pdc_online_sess', K_NAME = 'pdc_online_name', K_OPTS = 'pdc_online_opts', KEEP_MS = 3 * 60 * 60 * 1000;
@@ -62,6 +62,7 @@
       var p = peer = S.host ? new window.Peer(PREFIX + S.code, o) : new window.Peer(o);
       p.on('open', function () {
         if (p !== peer) return;
+        if (voxLive()) voxSync();
         if (S.host) { if (!linked && !asking && !S.yes && Date.now() - inAt > 15000 && !(msgErr && diag)) say(S.names ? 'En attente du retour de votre adversaire…' : S.vs ? 'Défi envoyé à ' + S.vs + '. En attente de sa réponse…' : 'Partie ouverte. En attente de votre adversaire…'); }
         else dial();
       });
@@ -168,7 +169,7 @@
     S.via = !!conn.rel; clearTimeout(relT); relT = null; if (!S.host && !conn.rel) relStop(rel);
     store(); clearInterval(tick); tick = setInterval(beat, PING);
     if (!inMatch && !S.fin) begin();
-    sendState(); callOut(); hide(); paintBar(); wake();
+    sendState(); callOut(); hide(); voxTell(true); voxSync(); paintBar(); wake();
   }
   function beat() {
     if (!conn || !linked) return;
@@ -180,7 +181,7 @@
     linked = false; clearInterval(tick); tick = null;
     var c = conn; conn = null; if (c) { try { c.close(); } catch (e) {} }
     if (asking) { try { asking.c.close(); } catch (e) {} asking = null; }
-    [outCall, inCall].forEach(function (k) { if (k) { try { k.close(); } catch (e) {} } }); outCall = inCall = null; setRemote(null);
+    [outCall, inCall].forEach(function (k) { if (k) { try { k.close(); } catch (e) {} } }); outCall = inCall = null; voxSync(); setRemote(null);
   }
   function lost() {
     var was = linked; unlink(); paintBar();
@@ -297,6 +298,7 @@
   }
   function relShow(R, v) {   // la photo est redessinée dans un flux vidéo : l'écran du match et celui de la caméra l'affichent comme une vidéo
     if (!v || typeof v.x !== 'string') { if (conn && conn.rel === R) setRemote(null); return; }
+    if (v.x.charAt(0) === '!') { recRead(R, v); return; }
     if (!R.aes || Date.now() + R.off - v.t > 60000) return;
     var u; try { u = unb64(v.x.slice(16)); } catch (e) { return; }
     crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.x.slice(0, 16)) }, R.aes, u).then(function (a) { return createImageBitmap(new Blob([a], { type: 'image/jpeg' })); }).then(function (im) {
@@ -334,9 +336,10 @@
       up();
     } else if (!linked) return;
     else if (d.t === 'st') onState(d);
+    else if (d.t === 'vox') voxRecv(d);
     else if (d.t === 'cam') { if (!d.on) setRemote(null); }
     else if (d.t === 'bye') {
-      gone = true; toast(S.names[1 - me()] + ' a quitté la partie');
+      voxReset(); gone = true; toast(S.names[1 - me()] + ' a quitté la partie');
       unlink(); if (peer) { var p = peer; peer = null; try { p.destroy(); } catch (e) {} } relStop(rel); paintBar();
     }
   }
@@ -359,8 +362,8 @@
 
   // ---------- Partie ----------
   var cbs = {
-    onFinish: function () { inMatch = false; bar = null; if (!S) return; S.fin = true; store(); sendState(); hisFin = false; stopCam(); salon(); },
-    onQuit: function () { inMatch = false; bar = null; leave(); }
+    onFinish: function () { inMatch = false; voxReset(); bar = null; if (!S) return; S.fin = true; store(); sendState(); hisFin = false; stopCam(); salon(); },
+    onQuit: function () { inMatch = false; voxReset(); bar = null; leave(); }
   };
   function salon() { if (window.PDCSalon) window.PDCSalon.changed(); }
   function begin() {
@@ -376,7 +379,7 @@
     S.g++; S.fin = false; begin(); sendState();
   }
   function leave() {
-    if (linked) send({ t: 'bye' });
+    voxReset(); if (linked) send({ t: 'bye' });
     var p = peer, R = rel; peer = null; clearTimeout(retryT); retryT = null; clearTimeout(relT); relT = null;
     var c = conn; conn = null; linked = false;   // on laisse partir le « au revoir » avant de fermer
     setTimeout(function () { try { if (c) c.close(); } catch (e) {} try { if (p) p.destroy(); } catch (e) {} }, 500);
@@ -444,6 +447,7 @@
   }
   function onCall(k) {
     if (!linked || !conn || k.peer !== conn.peer) { try { k.close(); } catch (e) {} return; }
+    if (k.metadata && k.metadata.vox) { voxIn(k); return; }
     var old = inCall; inCall = k; if (old) { try { old.close(); } catch (e) {} }
     k.on('stream', function (s) { if (k === inCall) setRemote(s); });
     k.on('close', function () { if (k === inCall) { inCall = null; setRemote(null); } });
@@ -452,25 +456,176 @@
   }
   function setRemote(s) { remote = s; paintBar(); showRemote(document.getElementById('cm-remote')); }
   function attach(v, s) { if (!v) return; if (v.srcObject !== s) { v.srcObject = s; } if (s) { var p = v.play(); if (p) p.catch(function () {}); } }
-  function showRemote(v) { if (!v) return; attach(v, remote); v.classList.toggle('on', !!remote && linked); }
+  function showRemote(v) { if (!v) return; if (!v.parentNode.querySelector('.ol-vox')) v.parentNode.appendChild(voxBox()); voxPaint(); attach(v, remote); v.classList.toggle('on', !!remote && linked); }
   function wake() { try { if (navigator.wakeLock && !document.hidden) navigator.wakeLock.request('screen').then(function (l) { if (S) lock = l; else l.release(); }, function () {}); } catch (e) {} }
+
+  // ---------- Vocal : seulement si les deux joueurs ont dit oui, pendant le match ----------
+  // Liaison directe : les deux micros sont ouverts, chacun peut couper le sien. Passage par la base du club : pas de vocal en direct, mais des
+  // messages parlés de 15 secondes au plus, chiffrés comme les photos. Le micro n'est ouvert que lorsqu'il sert et se tait pendant les annonces.
+  var vox = { me: false, his: false, mute: false, hisMute: false, mic: null, id: 0, out: null, inc: null, err: '', rec: null, timer: null, quiet: 0, since: 0, el: null, queue: [] }, REC_MS = 15000;
+  function voxOn() { return !!(linked && conn && inMatch && vox.me && vox.his); }
+  function voxLive() { return voxOn() && !conn.rel; }
+  function voxTell(sync) { send({ t: 'vox', on: vox.me, mute: vox.mute, sync: !!sync }); }
+  function voxStart() { vox.err = ''; vox.me = true; vox.mute = false; voxTell(); voxSync(); }
+  function voxEnd(why) { vox.me = vox.his = vox.mute = vox.hisMute = false; vox.err = why || ''; voxTell(); voxSync(); }
+  function voxReset() { vox.me = vox.his = vox.mute = vox.hisMute = false; vox.err = ''; voxSync(); }
+  function voxRecv(d) {
+    var o = S.names[1 - me()], was = vox.his;
+    vox.his = d.on === true; vox.hisMute = d.mute === true;
+    if (vox.his) { vox.err = ''; if (!was && !vox.me) { try { if (navigator.vibrate) navigator.vibrate(120); } catch (e) {} } }
+    else if (vox.me && (was || !d.sync)) { vox.me = false; vox.err = was ? o + ' a arrêté le vocal.' : o + ' ne souhaite pas parler pour l\'instant.'; voxTell(); }
+    voxSync();
+  }
+  function micOpen() {
+    if (vox.mic) return Promise.resolve(vox.mic);
+    var id = ++vox.id, md = navigator.mediaDevices;
+    return (md && md.getUserMedia ? md.getUserMedia({ video: false, audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }) : Promise.reject(new Error('micro'))).then(function (s) {
+      if (id !== vox.id || !voxOn()) { s.getTracks().forEach(function (t) { t.stop(); }); return null; }
+      vox.mic = s; gate();
+      s.getAudioTracks()[0].addEventListener('ended', function () { if (vox.mic === s) { micStop(); voxEnd('Le micro s\'est arrêté.'); } });
+      return s;
+    }, function (e) {
+      if (id !== vox.id) return null;
+      voxEnd(e && e.name === 'NotAllowedError' ? 'Micro refusé. Pour l\'autoriser : Paramètres d\'Android, Applications, Chrome, Autorisations, Micro.' : 'Micro indisponible sur cet appareil.');
+      return null;
+    });
+  }
+  function micStop() { vox.id++; var s = vox.mic; vox.mic = null; if (s) s.getTracks().forEach(function (t) { t.stop(); }); }
+  function voxHang() {
+    var a = vox.out, b = vox.inc; vox.out = vox.inc = null;
+    [a, b].forEach(function (k) { if (k) { try { k.close(); } catch (e) {} } });
+    if (vox.el) { vox.el.srcObject = null; vox.el = null; }
+  }
+  function voxSync() {
+    if (!voxOn()) { recStop(false); voxHang(); micStop(); clearInterval(vox.timer); vox.timer = null; vox.queue = []; if (vox.play) { vox.play.pause(); vox.play = null; } }
+    else {
+      if (!vox.timer) vox.timer = setInterval(gate, 80);
+      if (conn.rel) { voxHang(); if (!vox.rec) micStop(); }
+      else { recStop(false); if (!vox.mic) { if (!vox.opening) { vox.opening = true; micOpen().then(function (s) { vox.opening = false; if (s || voxLive()) voxSync(); }); } } else if (!vox.out) voxCall(); }
+    }
+    voxPaint();
+  }
+  function voxCall() {
+    if (!peer || peer.disconnected) return;   // repris quand la liaison avec le serveur revient
+    var k = vox.out = peer.call(conn.peer, vox.mic, { metadata: { vox: 1 } }); if (!k) { vox.out = null; return; }
+    k.on('error', function () {});
+    k.on('close', function () { if (k === vox.out) { vox.out = null; setTimeout(function () { if (voxLive()) voxSync(); }, 2000); } });
+  }
+  function voxIn(k) {
+    if (!voxLive()) { try { k.close(); } catch (e) {} return; }
+    var old = vox.inc; vox.inc = k; if (old) { try { old.close(); } catch (e) {} }
+    k.on('stream', function (s) {
+      if (k !== vox.inc) return;
+      var a = vox.el = vox.el || new Audio(); a.autoplay = true;
+      if (a.srcObject !== s) { a.srcObject = s; var p = a.play(); if (p) p.catch(function () {}); }
+      voxPaint();
+    });
+    k.on('close', function () { if (k === vox.inc) { vox.inc = null; if (vox.el) { vox.el.srcObject = null; vox.el = null; } voxPaint(); } });
+    k.on('error', function () {});
+    k.answer();
+  }
+  // Pendant une annonce (Julie ou la voix du téléphone), le micro se tait et l'adversaire est entendu moins fort : l'annonce ne lui est pas renvoyée.
+  // Au-delà de 8 secondes d'affilée, on n'y croit plus : certains téléphones oublient de signaler la fin d'une annonce.
+  function gate() {
+    var t = Date.now(), sp = false;
+    try { sp = !!(window.PDCVoix && window.PDCVoix.busy && window.PDCVoix.busy()) || !!(window.speechSynthesis && window.speechSynthesis.speaking); } catch (e) {}
+    if (!sp) vox.since = 0; else { if (!vox.since) vox.since = t; if (t - vox.since < 8000) vox.quiet = t + 250; }
+    var q = t < vox.quiet, on = !q && !document.hidden && (!!vox.rec || !vox.mute);
+    if (vox.mic) vox.mic.getAudioTracks().forEach(function (k) { if (k.enabled !== on) k.enabled = on; });
+    [vox.el, vox.play].forEach(function (a) { if (a) a.volume = q ? 0.25 : 1; });
+  }
+  // Messages parlés
+  function recStart() {
+    if (vox.rec || !voxOn() || !conn.rel || !conn.rel.aes) return;
+    var type = window.MediaRecorder && ['audio/webm;codecs=opus', 'audio/mp4'].filter(function (m) { return MediaRecorder.isTypeSupported(m); })[0];
+    if (!type) { toast('Ce navigateur ne permet pas d\'enregistrer un message'); return; }
+    var q = vox.rec = { R: conn.rel, parts: [], t: 0 }; voxPaint();
+    micOpen().then(function (s) {
+      if (vox.rec !== q) { if (!vox.rec) micStop(); return; }
+      if (!s) { vox.rec = null; voxPaint(); return; }
+      var m; try { m = q.m = new MediaRecorder(s, { mimeType: type, audioBitsPerSecond: 16000 }); } catch (e) { vox.rec = null; micStop(); toast('Enregistrement impossible sur cet appareil'); voxPaint(); return; }
+      m.ondataavailable = function (e) { if (e.data && e.data.size) q.parts.push(e.data); };
+      m.onstop = function () { if (q.send) recSend(q.R, new Blob(q.parts), type); };
+      m.start(); q.t = Date.now(); gate(); voxPaint();
+      q.tick = setInterval(function () { if (Date.now() - q.t >= REC_MS) recStop(true); else voxPaint(); }, 1000);
+    });
+  }
+  function recStop(sendIt) {
+    var q = vox.rec; if (!q) return;
+    vox.rec = null; clearInterval(q.tick); q.send = sendIt && q.t && Date.now() - q.t > 400;
+    if (q.m && q.m.state !== 'inactive') q.m.stop();
+    micStop(); voxPaint();
+  }
+  function recSend(R, blob, type) {   // même case que la photo : un message la remplace, et la photo suivante attend quelques secondes
+    var iv = crypto.getRandomValues(new Uint8Array(12)), tries = 0;
+    var go = function () {
+      if (R.dead || !R.aes || !voxOn()) return;
+      if (R.snapping) { if (++tries < 50) setTimeout(go, 100); return; }
+      R.snapping = true; R.snapAt = Date.now();
+      blob.arrayBuffer().then(function (a) { return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, R.aes, a); }).then(function (a) {
+        var x = '!' + (type.indexOf('mp4') > 0 ? 'm' : 'w') + b64(iv) + b64(new Uint8Array(a)); if (x.length > 150000) throw new Error('long');
+        return relPut(R, 'image/' + R.side, { x: x, t: { '.sv': 'timestamp' } });
+      }).then(function () { R.snapping = false; R.snapAt = Date.now(); toast('Message envoyé'); }, function () { R.snapping = false; toast('Message non envoyé'); });
+    };
+    go();
+  }
+  function recRead(R, v) {
+    var iv = v.x.slice(2, 18), type = v.x.charAt(1) === 'm' ? 'audio/mp4' : 'audio/webm';
+    if (R.lastVox === iv || !R.aes || !voxOn() || Date.now() + R.off - v.t > 60000) return;
+    R.lastVox = iv; var u; try { u = [unb64(iv), unb64(v.x.slice(18))]; } catch (e) { return; }
+    crypto.subtle.decrypt({ name: 'AES-GCM', iv: u[0] }, R.aes, u[1]).then(function (a) { if (!voxOn()) return; vox.queue.push(new Blob([a], { type: type })); recNext(); }).catch(function () {});
+  }
+  function recNext() {
+    if (vox.play || !vox.queue.length) return;
+    var url = URL.createObjectURL(vox.queue.shift()), a = vox.play = new Audio(url), end = function () { URL.revokeObjectURL(url); if (vox.play === a) { vox.play = null; voxPaint(); recNext(); } };
+    a.onended = a.onerror = end; gate(); var p = a.play(); if (p) p.catch(end); voxPaint();
+  }
+  function voxHtml() {
+    var o = esc(S.names[1 - me()]), b = function (a, t, c) { return '<button type="button" data-x="' + a + '"' + (c ? ' class="' + c + '"' : '') + '>' + t + '</button>'; };
+    if (vox.his && !vox.me) return '<span role="alert"><b>' + o + '</b> propose de parler à la voix.</span>' + b('yes', 'Accepter', 'go') + b('no', 'Refuser');
+    if (vox.me && !vox.his) return '<span>En attente de l\'accord de ' + o + '…</span>' + b('stop', 'Annuler');
+    if (!voxOn()) return (vox.err ? '<span>' + esc(vox.err) + '</span>' : '') + b('ask', 'Parler avec ' + o);
+    if (conn.rel) {
+      if (vox.rec) return '<span class="rec">' + (vox.rec.t ? '● Enregistrement, ' + Math.max(0, Math.ceil((REC_MS - Date.now() + vox.rec.t) / 1000)) + ' s' : 'Ouverture du micro…') + '</span>' + b('send', 'Envoyer', 'go') + b('drop', 'Annuler');
+      return '<span>' + (vox.play ? o + ' vous parle…' : 'Vocal en direct impossible sur ce réseau : messages parlés.') + '</span>' + b('rec', 'Parler', 'go') + b('stop', 'Arrêter');
+    }
+    return '<span' + (vox.mute ? '' : ' class="rec"') + '>' + (!vox.inc || !vox.out ? 'Ouverture du vocal…' : (vox.mute ? 'Votre micro est coupé' : '● Votre micro est ouvert') + (vox.hisMute ? ' · ' + o + ' a coupé le sien' : '')) + '</span>' + b('mute', vox.mute ? 'Rouvrir mon micro' : 'Couper mon micro') + b('stop', 'Arrêter');
+  }
+  function voxPaint() {
+    var h = S && S.names && inMatch && linked ? voxHtml() : '';
+    document.querySelectorAll('.ol-vox').forEach(function (e) { if (e._h !== h) { e._h = h; e.innerHTML = h; } e.hidden = !h; });
+  }
+  function voxBox() {
+    var e = document.createElement('div'); e.className = 'ol-vox'; e.hidden = true;
+    ['pointerdown', 'pointerup', 'touchstart'].forEach(function (k) { e.addEventListener(k, function (v) { v.stopPropagation(); }, { passive: true }); });
+    e.addEventListener('click', function (v) {
+      v.stopPropagation(); var b = v.target.closest('[data-x]'); if (!b || !S || !linked) return; var a = b.dataset.x;
+      if (a === 'ask' || a === 'yes') voxStart();
+      else if (a === 'no' || a === 'stop') voxEnd();
+      else if (a === 'mute') { vox.mute = !vox.mute; gate(); voxTell(); voxPaint(); }
+      else if (a === 'rec') recStart();
+      else if (a === 'send' || a === 'drop') recStop(a === 'send');
+    });
+    return e;
+  }
 
   // ---------- Bandeau du match ----------
   function mountBar(el) {
     bar = el; if (!bar) return;
     bar.innerHTML = '<div class="ol-vid"><video class="ol-his" playsinline muted autoplay></video><div class="ol-none"></div><video class="ol-self" playsinline muted autoplay></video></div>' +
       '<div class="ol-line"><span></span><button type="button"></button></div>';
-    bar.querySelector('button').addEventListener('click', toggleCam);
-    paintBar();
+    bar.querySelector('.ol-line button').addEventListener('click', toggleCam);
+    bar.appendChild(voxBox()); paintBar();
   }
   function paintBar() {
+    voxPaint();
     if (!bar || !S || !S.names) return;
     var o = S.names[1 - me()], n = bar.querySelector('.ol-none'), l = bar.querySelector('.ol-line span'), v = bar.querySelector('.ol-self');
     attach(bar.querySelector('.ol-his'), remote); attach(v, cam); v.style.display = cam ? '' : 'none';
     n.style.display = remote ? 'none' : ''; n.textContent = linked ? o + ' n\'envoie pas d\'image' : '';
     l.className = linked ? '' : 'bad';
     l.textContent = gone ? o + ' a quitté la partie' : (linked ? (camErr || '● En ligne avec ' + o + (conn && conn.rel ? ' · une photo toutes les ' + SNAP / 1000 + ' secondes' : '')) : 'Liaison coupée, reconnexion… Les scores sont gardés.');
-    bar.querySelector('button').textContent = camOn ? 'Couper ma caméra' : 'Montrer ma cible';
+    bar.querySelector('.ol-line button').textContent = camOn ? 'Couper ma caméra' : 'Montrer ma cible';
   }
 
   // ---------- Écran d'accueil de la partie en ligne ----------
@@ -506,7 +661,7 @@
       else h += '<div class="ol-stat' + (msgErr ? ' err' : '') + '" id="ol-stat" role="status">' + esc(msg) + (msgErr && diag ? '<small class="ol-diag">' + esc(diag) + '</small>' : '') + '</div>' + (msgErr ? '<button type="button" class="pg-go" style="margin-top:0" data-a="retry">Réessayer maintenant</button>' : '');
       if (S.host && S.vs && !asking) h += '<div class="pg-hint">La partie démarre toute seule dès que ' + esc(S.vs) + ' touche « Jouer ». Aucun code à donner.</div><button type="button" class="tool-btn pg-add" data-a="nolonger">Pas de réponse ? Envoyer un lien</button>';
       h += '<div class="pg-label">Votre cible</div>' + (camOn && !camErr ? '<div class="ol-prev"><video id="ol-self" playsinline muted autoplay></video></div>' : '') +
-        '<div class="pg-hint">' + (camErr ? esc(camErr) : 'Posez le téléphone sur un support stable, la cible entière à l\'image. Votre adversaire la verra pendant la partie. Pas de son. Le Wi-Fi est conseillé.') + '</div>' +
+        '<div class="pg-hint">' + (camErr ? esc(camErr) : 'Posez le téléphone sur un support stable, la cible entière à l\'image. Votre adversaire la verra pendant la partie. Le micro reste fermé : vous pourrez proposer de parler une fois la partie lancée. Le Wi-Fi est conseillé.') + '</div>' +
         '<button type="button" class="tool-btn pg-add" data-a="cam">' + (camOn ? 'Jouer sans montrer ma cible' : 'Montrer ma cible') + '</button>';
     } else {
       var r = saved(), ro = []; try { ro = window.PDCRoster.getAll(); } catch (e) {}
@@ -590,6 +745,7 @@
     if (!S) openHome(cleanCode(m[1]));
   }
   document.addEventListener('visibilitychange', function () {
+    if (vox.rec && document.hidden) recStop(false); else if (vox.mic) gate();   // micro muet dès que l'application n'est plus à l'écran
     if (document.hidden) { hidAt = Date.now(); return; }
     if (!S) return;
     wake(); if (camOn && (!cam || cam.getVideoTracks()[0].readyState === 'ended')) { cam = null; startCam(); }
