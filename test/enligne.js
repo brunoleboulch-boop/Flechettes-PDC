@@ -1,6 +1,7 @@
 /* PARTIE EN LIGNE (copie de test) — deux téléphones, chacun devant sa cible.
    - Mise en relation : serveur public de PeerJS (peerjs.min.js), avec un code de partie. Ensuite les scores et l'image passent
-     directement d'un téléphone à l'autre, chiffrés (WebRTC). Rien n'est enregistré et la base du club n'est pas utilisée.
+     directement d'un téléphone à l'autre, chiffrés (WebRTC). Si cette liaison directe échoue, ils passent
+     par la branche « salon » de la base du club, le temps de la partie (voir « Secours »).
    - Scores : le moteur de match est celui de l'application (PDCMatch). Chaque téléphone envoie la colonne de son joueur, en entier, à chaque
      changement et à chaque reconnexion : une coupure ne fait donc rien perdre.
    - Image : la caméra n'est envoyée qu'après l'accord de celui qui a créé la partie. Elle s'éteint à la fin de la partie. Pas de son. */
@@ -57,6 +58,7 @@
       if (!S || peer) return;
       var o = { debug: 0, config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }].concat(CFG.iceServers || []) } }, sv = CFG.serveur;
       if (sv) Object.keys(sv).forEach(function (k) { o[k] = sv[k]; });
+      if (S.host) relOpen();
       var p = peer = S.host ? new window.Peer(PREFIX + S.code, o) : new window.Peer(o);
       p.on('open', function () {
         if (p !== peer) return;
@@ -67,11 +69,12 @@
       p.on('call', function (c) { if (p === peer) onCall(c); });
       p.on('disconnected', function () { if (p === peer && !p.destroyed) again(3000); });
       p.on('error', function (e) { if (p === peer) peerError(e && e.type); });
-    }).catch(function () { say('Pas de réseau pour ouvrir la partie. Nouvel essai…', true); again(4000); });
+    }).catch(function () { if (S && S.host) relOpen(); say('Pas de réseau pour ouvrir la partie. Nouvel essai…', true); again(4000); });
   }
   function dropPeer() { clearTimeout(retryT); retryT = null; var p = peer; peer = null; unlink(); if (p) { try { p.destroy(); } catch (e) {} } }
   function peerError(t) {
     diag = '';
+    if (t !== 'unavailable-id' && t !== 'peer-unavailable' && S && !linked) relOpen();   // serveur de mise en relation injoignable
     if (t === 'unavailable-id') {
       if (S.names) { say('Reprise de la partie…'); again(5000, true); }        // l'ancienne connexion met un moment à expirer
       else if (S.key) again(4000, true);        // idem : le code du défi est déjà chez l'adversaire, on le garde
@@ -83,7 +86,8 @@
     else if (t === 'webrtc' || t === 'negotiation-failed') noPath();
     else { say('Pas de liaison avec le serveur de mise en relation. Vérifiez le réseau. Nouvel essai…', true); again(5000); }
   }
-  function noPath() { say(NOPATH, true); again(5000); }
+  function noPath() { if (relWait()) say('Liaison directe impossible, passage par Internet…'); else say(NOPATH, true); again(5000); }
+  function relWait() { if (!DB || !S) return false; if (!S.host && !rel) relOpen(); return !!rel && Date.now() - rel.t0 < (S.host ? 60000 : 20000); }
   function asleep() { say((S.vs || 'L\'autre appareil') + ' ne répond pas. L\'application doit rester ouverte à l\'écran sur l\'autre appareil. La recherche continue…', true); again(3000, true); }
   // Détail affiché en petit sous un échec : sur une capture d'écran, il dit où la liaison s'arrête. Aucune adresse n'y figure.
   function detail(c) {
@@ -110,16 +114,17 @@
   }
   function dial() {
     if (!S || S.host || linked || !peer || peer.disconnected) return;
+    if (!relT && !rel) relT = setTimeout(function () { relT = null; if (S && !linked) relOpen(); }, S.via ? 0 : 6000);   // secours si la liaison directe tarde
     if (conn) { var old = conn; conn = null; try { old.close(); } catch (e) {} }
     if (!S.names && !msgErr) say(S.vs ? 'Liaison avec ' + S.vs + '…' : 'Recherche de la partie ' + S.code + '…');
     var c = conn = peer.connect(PREFIX + S.code, { reliable: true, serialization: 'json' }), opened = false;
-    c.on('open', function () { if (c !== conn) return; opened = true; tries = 0; diag = ''; S.wasIn = true; seen = Date.now(); send({ t: 'hello', v: PROTO, name: name(), token: S.token || '', key: S.key || '' }); say('Partie trouvée. En attente de l\'accord de votre adversaire…'); });
+    c.on('open', function () { if (c !== conn) return; if (rel && rel.his) { conn = null; try { c.close(); } catch (e) {} return; } relStop(rel); opened = true; tries = 0; diag = ''; S.wasIn = true; seen = Date.now(); send({ t: 'hello', v: PROTO, name: name(), token: S.token || '', key: S.key || '' }); say('Partie trouvée. En attente de l\'accord de votre adversaire…'); });
     c.on('data', function (d) { if (c === conn) onData(d); });
     c.on('close', function () { if (c === conn) lost(); });
     c.on('error', function () { if (c === conn && !opened) { diag = detail(c); noPath(); } });
     setTimeout(function () {
       if (c !== conn || opened || !S || linked) return;
-      diag = detail(c); if (c.peerConnection && c.peerConnection.remoteDescription) noPath(); else asleep();
+      diag = detail(c); if (c.peerConnection && c.peerConnection.remoteDescription) noPath(); else { if (DB && !rel) relOpen(); asleep(); }
     }, 12000);
   }
   function incoming(c) {
@@ -130,8 +135,8 @@
       if (hello || !d || d.t !== 'hello' || !S || !S.host) return;
       hello = true;
       if (d.v !== PROTO) { refuse(c, 'version'); return; }
-      if (S.names) { if (d.token && d.token === S.token) adopt(c); else refuse(c, 'busy'); return; }
-      if (asking && asking.c.open) { refuse(c, 'busy'); return; }
+      if (S.names) { if (d.token && d.token === S.token || S.key && d.key === S.key) adopt(c); else refuse(c, 'busy'); return; }
+      if (asking && asking.c.open && !((asking.c.rel || c.rel) && asking.name === cleanName(d.name))) { refuse(c, 'busy'); return; }
       asking = { c: c, name: cleanName(d.name) || 'Adversaire' };
       if (S.key && d.key === S.key) { answer(true); return; }   // défi lancé depuis le salon : l'adversaire est déjà choisi
       draw();
@@ -140,7 +145,7 @@
     c.on('error', function () {});
     setTimeout(function () {
       if (hello) return;
-      if (S && S.host && !linked && !asking) { diag = detail(c); say(NOPATH, true); }
+      if (S && S.host && !linked && !asking) { diag = detail(c); if (relWait()) say('Liaison directe impossible, passage par Internet…'); else say(NOPATH, true); }
       try { c.close(); } catch (e) {}
     }, 11000);
   }
@@ -160,14 +165,16 @@
   }
   function up() {
     linked = true; gone = false; seen = Date.now(); clearTimeout(retryT); retryT = null; store();
-    clearInterval(tick); tick = setInterval(beat, PING);
+    S.via = !!conn.rel; clearTimeout(relT); relT = null; if (!S.host && !conn.rel) relStop(rel);
+    store(); clearInterval(tick); tick = setInterval(beat, PING);
     if (!inMatch && !S.fin) begin();
     sendState(); callOut(); hide(); paintBar(); wake();
   }
   function beat() {
     if (!conn || !linked) return;
-    send({ t: 'ping' });
-    if (Date.now() - seen > DEAD) lost();
+    var R = conn.rel;
+    if (!R || Date.now() - (R.pingAt || 0) > 9000) { if (R) R.pingAt = Date.now(); send({ t: 'ping' }); }
+    if (Date.now() - seen > (R ? 32000 : DEAD)) lost();
   }
   function unlink() {
     linked = false; clearInterval(tick); tick = null;
@@ -183,6 +190,135 @@
     else { inAt = 0; setTimeout(refresh, 1500); }
   }
   function send(m) { try { if (conn && conn.open) conn.send(m); } catch (e) {} }
+
+  // ---------- Secours : passage par la base du club quand la liaison directe échoue ----------
+  // Chaque appareil écrit dans sa case (relais/0 = créateur, relais/1 = invité) d'une branche au nom imprévisible sans le code ; l'autre la lit
+  // en direct. La case garde le dernier message de chaque sorte : un état plus récent remplace l'ancien. L'image devient une photo toutes les
+  // quelques secondes, chiffrée entre les deux appareils. Tout est effacé en quittant la partie.
+  var DB = String(CFG.salonURL || '').replace(/\/+$/, ''), SNAP = 4000, SNAP_IDLE = 20000;
+  var rel = null, relT = null;
+  function b64(u) { var o = '', i; for (i = 0; i < u.length; i += 8192) o += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(o); }
+  function unb64(t) { var a = atob(t), u = new Uint8Array(a.length), i; for (i = 0; i < a.length; i++) u[i] = a.charCodeAt(i); return u; }
+  function relOpen() {
+    if (rel || !S || !DB || !window.EventSource || !crypto.subtle || !S.host && conn && conn.open) return;
+    var R = rel = { side: me(), sid: rnd(12), to: '', out: {}, n: 0, vc: null, his: '', last: 0, ok: false, dead: false, t0: Date.now() }, code = S.code;
+    crypto.subtle.digest('SHA-256', new TextEncoder().encode('pdc-relais-' + code)).then(function (h) {
+      R.base = DB + '/salon/prive-' + Array.from(new Uint8Array(h).subarray(0, 20), function (x) { return 'abcdefghijklmnopqrstuvwxyz234567'[x % 32]; }).join('') + '/';
+      return crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']);
+    }).then(function (k) { R.keys = k; return crypto.subtle.exportKey('raw', k.publicKey); }).then(function (p) {
+      R.pub = b64(new Uint8Array(p));
+      return relPut(R, 'relais/' + R.side, relBody(R), true);
+    }).then(function (q) {
+      if (R.dead) return;
+      R.off = q && q.t ? q.t - Date.now() : 0; R.ok = true;
+      if (R.side === 1) { R.vc = relConn(R); R.vc.send({ t: 'hello', v: PROTO, name: name(), token: S.token || '', key: S.key || '' }); }
+      relListen(R, 'relais/' + (1 - R.side), function (v) { relRead(R, v); });
+    }).catch(function (e) {
+      if (R.dead) return;
+      R.dead = true; if (rel === R) rel = null;
+      if (e && (e.code === 401 || e.code === 403)) { DB = ''; if (S && !linked && diag) noPath(); return; }   // règles du salon pas à jour : pas de secours
+      clearTimeout(relT); relT = setTimeout(function () { relT = null; if (S && !linked) relOpen(); }, 5000);
+    });
+  }
+  function relPut(R, p, v, echo) {
+    return fetch(R.base + p + '.json' + (echo ? '' : '?print=silent'), { method: v === null ? 'DELETE' : 'PUT', body: v === null ? undefined : JSON.stringify(v), keepalive: v === null }).then(function (r) {
+      if (!r.ok) { var e = new Error('http'); e.code = r.status; throw e; }
+      return echo ? r.json() : null;
+    });
+  }
+  function relBody(R) { return { x: JSON.stringify({ s: R.sid, to: R.to, m: R.out }), t: { '.sv': 'timestamp' } }; }
+  function relFlush(R) {
+    if (R.busy) { R.dirty = true; return; }
+    R.busy = true; R.dirty = false;
+    var next = function (ms) { return function () { setTimeout(function () { R.busy = false; if (R.dirty && !R.gone) relFlush(R); }, ms); }; };
+    relPut(R, 'relais/' + R.side, relBody(R)).then(next(0), function () { R.dirty = true; next(2000)(); });
+  }
+  function relListen(R, p, cb) {
+    if (R.dead) return;
+    var s = new EventSource(R.base + p + '.json'); (R.es = R.es || []).push(s);
+    s.addEventListener('put', function (e) { if (R.dead) return; var m; try { m = JSON.parse(e.data); } catch (er) { return; } if (m && m.path === '/') cb(m.data); });
+    s.onerror = function () { if (s.readyState === 2 && !R.dead) { R.es.splice(R.es.indexOf(s), 1); setTimeout(function () { relListen(R, p, cb); }, 3000); } };
+  }
+  function relConn(R) {   // même forme qu'une liaison PeerJS
+    var h = {}, c = { rel: R, open: true, on: function (k, f) { h[k] = f; }, emit: function (k, d) { if (c.open && h[k]) h[k](d); },
+      send: function (m) { if (!c.open || R.vc !== c) return; if (m.t === 'hello' || m.t === 'go') m.pk = R.pub; R.out[m.t] = [++R.n, m]; relFlush(R); },
+      close: function () { c.open = false; if (R.side === 1) relStop(R); } };
+    return c;
+  }
+  function relRead(R, v) {
+    if (!v) { if (R.vc && R.his) { R.his = ''; R.vc.emit('close'); } return; }
+    var d; try { d = JSON.parse(v.x); } catch (e) { return; }
+    if (!d || typeof d.s !== 'string' || !d.m || typeof d.m !== 'object' || Date.now() + R.off - v.t > 40000) return;
+    if (R.side === 1) {
+      if (d.to !== R.sid) return;
+      if (d.s !== R.his) { R.his = d.s; R.last = 0; if (!linked) { diag = ''; S.wasIn = true; say('Partie trouvée. En attente de l\'accord de votre adversaire…'); } }
+    } else if (d.s !== R.his) {
+      if (R.vc) R.vc.open = false;
+      R.his = d.s; R.last = 0; R.to = d.s; R.out = {}; R.n = 0; R.aes = null; R.vc = relConn(R); incoming(R.vc); relFlush(R);
+    }
+    Object.keys(d.m).map(function (k) { return d.m[k]; }).filter(function (q) { return Array.isArray(q) && q[0] > R.last && q[1]; }).sort(function (a, b) { return a[0] - b[0]; }).forEach(function (q) {
+      R.last = q[0]; var c = R.vc; if (!c || R.dead) return;
+      if (typeof q[1].pk === 'string') relKey(R, q[1].pk);
+      if (R.side === 1 && c !== conn) {   // la réponse du créateur arrive par ici : on abandonne l'essai direct
+        if (linked || q[1].t !== 'go' && q[1].t !== 'no') return;
+        var old = conn; conn = c; if (old) { try { old.close(); } catch (e) {} }
+      }
+      if (R.side === 1) onData(q[1]); else c.emit('data', q[1]);
+    });
+  }
+  function relKey(R, pk) {
+    R.aes = null;
+    try {
+      crypto.subtle.importKey('raw', unb64(pk), { name: 'ECDH', namedCurve: 'P-256' }, false, []).then(function (k) {
+        return crypto.subtle.deriveKey({ name: 'ECDH', public: k }, R.keys.privateKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      }).then(function (k) { R.aes = k; relPics(R); }).catch(function () {});
+    } catch (e) {}
+  }
+  function relPics(R) {
+    if (!R.pics) { R.pics = true; relListen(R, 'image/' + (1 - R.side), function (v) { relShow(R, v); }); }
+    clearInterval(R.snapT); R.snapAt = 0; R.snapT = setInterval(function () { relSnap(R); }, 1000);
+  }
+  function relSnap(R) {
+    if (R.dead || !linked || !conn || conn.rel !== R || !R.aes || !cam || document.hidden || R.snapping) return;
+    var mine = inMatch && !document.querySelector('.tm-screen.away');
+    if (Date.now() - R.snapAt < (mine ? SNAP : SNAP_IDLE)) return;
+    var v = R.v = R.v || document.createElement('video'); v.muted = true; v.playsInline = true; attach(v, cam);
+    if (!v.videoWidth) return;
+    R.snapAt = Date.now(); R.snapping = true;
+    var k = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas'), iv = crypto.getRandomValues(new Uint8Array(12)), fin = function () { R.snapping = false; };
+    c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    c.toBlob(function (b) {
+      if (!b) { fin(); return; }
+      b.arrayBuffer().then(function (a) { return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, R.aes, a); }).then(function (a) {
+        if (R.dead || !cam) return;
+        return relPut(R, 'image/' + R.side, { x: b64(iv) + b64(new Uint8Array(a)), t: { '.sv': 'timestamp' } });
+      }).then(fin, fin);
+    }, 'image/jpeg', 0.55);
+  }
+  function relShow(R, v) {   // la photo est redessinée dans un flux vidéo : l'écran du match et celui de la caméra l'affichent comme une vidéo
+    if (!v || typeof v.x !== 'string') { if (conn && conn.rel === R) setRemote(null); return; }
+    if (!R.aes || Date.now() + R.off - v.t > 60000) return;
+    var u; try { u = unb64(v.x.slice(16)); } catch (e) { return; }
+    crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.x.slice(0, 16)) }, R.aes, u).then(function (a) { return createImageBitmap(new Blob([a], { type: 'image/jpeg' })); }).then(function (im) {
+      if (R.dead || !linked || !conn || conn.rel !== R) return;
+      var c = R.cv = R.cv || document.createElement('canvas'), first = !R.im; R.im = im;
+      if (c.width !== im.width || c.height !== im.height) { c.width = im.width; c.height = im.height; }
+      var paint = function () { if (R.im) c.getContext('2d').drawImage(R.im, 0, 0); }; paint();
+      if (first) { clearInterval(R.paintT); R.paintT = setInterval(paint, 500); R.flux = c.captureStream(4); }
+      if (remote !== R.flux) setRemote(R.flux);
+    }).catch(function () {});
+  }
+  function relStop(R) {
+    if (!R || R.dead) return;
+    R.dead = true; if (rel === R) rel = null; if (R.vc) R.vc.open = false;
+    (R.es || []).forEach(function (s) { s.close(); }); clearInterval(R.snapT); clearInterval(R.paintT); if (R.v) R.v.srcObject = null;
+    if (!R.ok) return;
+    // Laisse à l'autre le temps de lire le « au revoir », puis efface. Une case reprise entre-temps par une nouvelle liaison est laissée.
+    setTimeout(function () {
+      R.gone = true; if (rel && rel.base === R.base) return;
+      ['relais/', 'image/'].forEach(function (p) { relPut(R, p + R.side, null).catch(function () {}); });
+    }, 4000);
+  }
 
   // ---------- Messages reçus : tout est contrôlé, car n'importe qui connaissant le code peut écrire ----------
   function onData(d) {
@@ -201,7 +337,7 @@
     else if (d.t === 'cam') { if (!d.on) setRemote(null); }
     else if (d.t === 'bye') {
       gone = true; toast(S.names[1 - me()] + ' a quitté la partie');
-      unlink(); if (peer) { var p = peer; peer = null; try { p.destroy(); } catch (e) {} } paintBar();
+      unlink(); if (peer) { var p = peer; peer = null; try { p.destroy(); } catch (e) {} } relStop(rel); paintBar();
     }
   }
   function num(v) { return typeof v === 'number' && v >= 0 && v < 1e6 ? Math.floor(v) : 0; }
@@ -241,10 +377,10 @@
   }
   function leave() {
     if (linked) send({ t: 'bye' });
-    var p = peer; peer = null; clearTimeout(retryT); retryT = null;
+    var p = peer, R = rel; peer = null; clearTimeout(retryT); retryT = null; clearTimeout(relT); relT = null;
     var c = conn; conn = null; linked = false;   // on laisse partir le « au revoir » avant de fermer
     setTimeout(function () { try { if (c) c.close(); } catch (e) {} try { if (p) p.destroy(); } catch (e) {} }, 500);
-    conn = null; unlink(); S = null; gone = false; hisFin = false; tries = 0; lset(K_SESS, null); stopCam();
+    conn = null; unlink(); relStop(R); S = null; gone = false; hisFin = false; tries = 0; lset(K_SESS, null); stopCam();
     if (lock) { try { lock.release(); } catch (e) {} lock = null; }
     document.body.classList.remove('net-on'); note(); salon();
   }
@@ -288,11 +424,11 @@
   function stopCam() { camId++; var s = cam; cam = null; if (s) s.getTracks().forEach(function (t) { t.stop(); }); if (outCall) { try { outCall.close(); } catch (e) {} outCall = null; } }
   function toggleCam() {
     camOn = !camOn; camErr = '';
-    if (camOn) startCam(); else { stopCam(); send({ t: 'cam', on: false }); }
+    if (camOn) startCam(); else { stopCam(); send({ t: 'cam', on: false }); if (rel && rel.ok) relPut(rel, 'image/' + rel.side, null).catch(function () {}); }
     paintBar(); draw();
   }
   function callOut() {
-    if (!linked || !cam || !peer || !conn || peer.disconnected) return;
+    if (!linked || !cam || !peer || !conn || conn.rel || peer.disconnected) return;
     if (outCall) { try { outCall.close(); } catch (e) {} }
     var k = outCall = peer.call(conn.peer, cam); if (!k) return;
     k.on('error', function () {});
@@ -333,7 +469,7 @@
     attach(bar.querySelector('.ol-his'), remote); attach(v, cam); v.style.display = cam ? '' : 'none';
     n.style.display = remote ? 'none' : ''; n.textContent = linked ? o + ' n\'envoie pas d\'image' : '';
     l.className = linked ? '' : 'bad';
-    l.textContent = gone ? o + ' a quitté la partie' : (linked ? (camErr || '● En ligne avec ' + o) : 'Liaison coupée, reconnexion… Les scores sont gardés.');
+    l.textContent = gone ? o + ' a quitté la partie' : (linked ? (camErr || '● En ligne avec ' + o + (conn && conn.rel ? ' · une photo toutes les ' + SNAP / 1000 + ' secondes' : '')) : 'Liaison coupée, reconnexion… Les scores sont gardés.');
     bar.querySelector('button').textContent = camOn ? 'Couper ma caméra' : 'Montrer ma cible';
   }
 
