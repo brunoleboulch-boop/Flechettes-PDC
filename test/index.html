@@ -767,7 +767,7 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261230-0500-test">
+<meta name="pdc-build" content="20261230-0600-test">
 </head>
 <body>
 <script src="ouverture.js"></script>
@@ -5870,7 +5870,8 @@ window.pdcAsk = function (msg, o) { return window.PDCQuestion ? window.PDCQuesti
       h += '<div class="pg-label">Joueurs <span id="p-count"></span><button class="pg-link" data-act="shuffle">Tirer l\'ordre</button></div>' +
         '<div class="pg-hint">L\'ordre de saisie est l\'ordre de passage. Un nom vide devient « Joueur 1 », « Joueur 2 »…</div><div id="p-names"></div>' +
         '<button class="tool-btn pg-add" data-act="addp">+ Ajouter un joueur</button><div id="p-roster"></div>' +
-        '<button class="pg-go" data-act="start"><i class="ic ic-play"></i> Lancer la partie</button>';
+        '<button class="pg-go" data-act="start"><i class="ic ic-play"></i> Lancer la partie</button>' +
+        '<button type="button" class="tool-btn dx-open" data-deux>' + (window.PDCDeux ? window.PDCDeux.label() : 'Ajouter un deuxième téléphone') + '</button>';
       return h;
     }
     function renderNames() {
@@ -7682,6 +7683,14 @@ button.ol-code { display: block; width: 100%; padding: 10px; border: 1px dashed 
 .ol-line { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 0.78rem; color: var(--ink-soft); } .ol-line span { flex: 1; } .ol-line span.bad { color: var(--bust); font-weight: 700; }
 .ol-line button { font: inherit; padding: 6px 10px; min-height: 36px; border-radius: 10px; border: 1px solid var(--line); background: none; color: var(--ink); cursor: pointer; }
 .tm-screen.net.away .ol-bar { flex: 3 1 0; min-height: 150px; display: flex; flex-direction: column; } .tm-screen.net.away .ol-vid { flex: 1; height: auto; min-height: 0; } .tm-screen.net.away .tm-body { flex: 1 1 0; }
+/* Deuxième téléphone (deux.js) */
+.cm-ov.show { overflow-y: auto; overscroll-behavior: contain; } .cm-ov > * { flex-shrink: 0; } .cm-ov > .cm-view { flex: 1 0 120px; }
+.dx-ov { z-index: 9000; } .dx-open { display: block; width: 100%; margin-top: 12px; min-height: 48px; } .dx-open.on { border-color: var(--win); }
+.dx-p { line-height: 1.45; margin: 0 0 12px; } .dx-qr { width: min(100%, 44vh); aspect-ratio: 1; margin: 0 auto; border-radius: 14px; background: #fff; color: #0b1622; overflow: hidden; display: flex; align-items: center; justify-content: center; text-align: center; } .dx-qr svg { width: 100%; height: 100%; display: block; }
+.dx-ol { margin: 14px 0; padding-left: 1.3em; line-height: 1.5; } .dx-ol li { margin-bottom: 4px; }
+.cm-deux { width: 100%; margin-bottom: 8px; } .cm-farbar { display: none; align-items: center; gap: 10px; padding: 4px 4px 4px 12px; border-radius: 12px; border: 1px solid #2e7d4f; font-size: 0.88rem; } .cm-farbar span { flex: 1; } .cm-farbar.bad { border-color: #ff9100; color: #ffcf70; }
+.film .cm-farbar { display: flex; padding: 10px 12px; } .film .cm-deux { display: none; }
+.far .cm-view video { display: none; } .far .cm-view { background: none; } .film .cm-play .cm-row, .film .cm-play .cm-auto, .film .cm-play .cm-hint, .film .cm-play .cm-stat { display: none; } .film .cm-dart { pointer-events: none; } .film .cm-dart small { display: none; }
 .cm-view .cm-remote { display: none; } .cm-remote.on { display: block; } .cm-view .cm-remote.on { inset: auto 6px 6px auto; width: 96px; height: 72px; border-radius: 8px; border: 1px solid rgba(255,255,255,.5); background: #000; z-index: 2; }
 .waiting .cm-view .cm-remote.on { inset: 0; width: 100%; height: 100%; border: 0; border-radius: 0; } .waiting .cm-darts, .waiting .cm-hint, .waiting .cm-play .cm-row { display: none; }
 </style>
@@ -7690,6 +7699,7 @@ button.ol-code { display: block; width: 100%; padding: 10px; border: 1px dashed 
 <script src="vision.js"></script>
 <script src="camera.js"></script>
 <script src="enligne.js"></script>
+<script src="deux.js"></script>
 <script src="salon.js"></script>
 <script src="menu3d.js"></script>
 <script src="choix.js"></script>
