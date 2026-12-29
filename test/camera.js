@@ -15,7 +15,7 @@
   var cvF = document.createElement('canvas'), cvS = document.createElement('canvas'), roi = null;
   var KEYS = ['video', 'stream', 'track', 'H', 'zoom', 'byHand', 'tracker', 'roi'], eyes = [], eye = null, shown = null, fusion = null, seen = [], cams = [];
 
-  var far = false, film = false, farCount = 0, farBy = {}, farOk = false, dartId = 0, past = null, ringRef = null, ringAt = 0;
+  var far = false, film = false, farCount = 0, farBy = {}, farOk = false, dartId = 0, past = null, ringRef = null, ringAt = 0, ringT = null;
   // far : seul l'autre téléphone filme. duo() : les deux filment, leurs lectures sont croisées (Fusion), l'autre téléphone compte comme une caméra de plus.
 
   function newEye(pick) { return { pick: pick || '', video: null, stream: null, track: null, H: null, zoom: 1, byHand: false, tracker: null, roi: null, base: 1, err: '', label: '', turned: false, aligned: false }; }
@@ -400,7 +400,7 @@
     eyes.forEach(function (e) { if (e !== eye && e.err) t.push(e.err); });
     if (t.length) status(t.join(' '), 'warn'); else status('Cible trouvée. Vérifiez que les lignes suivent les fils et que le 20 est bien placé.', 'ok');
   }
-  function turn() { if (!H) return; byHand = true; eye.turned = true; var a = V.SEG * 2, c = Math.cos(a), s = Math.sin(a); H = V.norm(V.mul(H, [c, -s, 0, s, c, 0, 0, 0, 1])); if (eye === eyes[0]) { eyes.forEach(function (e) { e.aligned = false; }); ringAt = 0; ringOut(); } draw(); tabs(); }
+  function turn() { if (!H) return; byHand = true; eye.turned = true; var a = V.SEG * 2, c = Math.cos(a), s = Math.sin(a); H = V.norm(V.mul(H, [c, -s, 0, s, c, 0, 0, 0, 1])); if (eye === eyes[0]) { eyes.forEach(function (e) { e.aligned = false; }); clearTimeout(ringT); ringT = setTimeout(function () { ringAt = 0; if (isOpen) ringOut(); }, 900); } draw(); tabs(); }
   function defaultH() {
     var w = video.videoWidth, h = video.videoHeight, r = 0.36 * Math.min(w, h) / 170;
     return [r, 0, w / 2, 0, r, h / 2, 0, 0, 1];

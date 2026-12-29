@@ -32,7 +32,9 @@
     var enc = new TextEncoder();
     function sha(t) { return crypto.subtle.digest('SHA-256', enc.encode(t)).then(function (h) { return new Uint8Array(h); }); }
     function put(echo) {
-      var iv = crypto.getRandomValues(new Uint8Array(12)), txt = JSON.stringify({ s: me.sid, to: me.to, a: me.last, q: me.q });
+      var iv = crypto.getRandomValues(new Uint8Array(12)), q = [], n = 0;
+      me.q.every(function (m) { n += JSON.stringify(m).length + 1; if (q.length && n > 13500) return false; q.push(m); return true; });   // la règle de la base limite la case à 20 000 caractères : la suite part après l'accusé de réception
+      var txt = JSON.stringify({ s: me.sid, to: me.to, a: me.last, q: q });
       return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, enc.encode(txt)).then(function (a) {
         return fetch(base + side + '.json' + (echo ? '' : '?print=silent'), { method: 'PUT', body: JSON.stringify({ x: b64(iv) + b64(new Uint8Array(a)), t: { '.sv': 'timestamp' } }) });
       }).then(function (r) { if (!r.ok) { var e = new Error('http'); e.code = r.status; throw e; } wrote = Date.now(); return echo ? r.json() : null; });
@@ -62,7 +64,8 @@
         if (fresh) { on('la'); flush(); }
         if (d.to !== me.sid) return;
         me.bound = true;
-        me.q = me.q.filter(function (q) { return q[0] > d.a; });
+        var left = me.q.length; me.q = me.q.filter(function (q) { return q[0] > d.a; });
+        if (me.q.length && me.q.length < left) flush();
         var got = d.q.filter(function (q) { return q[0] > me.last; });
         got.forEach(function (q) { me.last = q[0]; try { on('msg', q[1]); } catch (e) {} });
         if (got.length) flush();   // accusé de réception
@@ -82,7 +85,7 @@
       });
     }
     timer = setInterval(function () { on('bat'); if (me.ready && Date.now() - wrote > BEAT) flush(); }, 1500);
-    me.send = function (m) { me.q.push([++me.n, m]); if (me.q.length > 40) me.q.shift(); flush(); };
+    me.send = function (m) { if (m.t === 'ring') me.q = me.q.filter(function (q) { return q[1].t !== 'ring'; }); me.q.push([++me.n, m]); if (me.q.length > 40) me.q.shift(); flush(); };
     me.wake = function () { if (me.ready) { listen(); flush(); } };
     me.stop = function (bye, wipe) {
       if (me.dead) return;
