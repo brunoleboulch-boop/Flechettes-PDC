@@ -51,7 +51,7 @@
       '<div class="cm-top"><button type="button" class="cm-btn" id="cm-close">✕ Fermer</button><div class="cm-title">Lecture en direct <small>essai</small></div><button type="button" class="cm-btn" id="cm-again">Relancer</button>' +
         '<button type="button" class="cm-btn" id="cm-cal">Recalibrer</button></div>' +
       '<div class="cm-head" id="cm-head"></div>' +
-      '<div class="cm-view" id="cm-view"><video id="cm-video" playsinline muted autoplay></video><canvas id="cm-draw"></canvas><div class="cm-tabs" id="cm-tabs" hidden></div><video id="cm-remote" class="cm-remote" playsinline muted autoplay></video></div>' +
+      '<div class="cm-view" id="cm-view"><video id="cm-video" playsinline muted autoplay></video><canvas id="cm-draw"></canvas><div class="cm-tabs" id="cm-tabs" hidden></div><div class="cm-remote"><video id="cm-remote" playsinline muted autoplay></video></div></div>' +
       '<div class="cm-status" id="cm-status" role="status" aria-live="polite"></div>' +
       '<div class="cm-farbar" id="cm-farbar"><span id="cm-far-t"></span></div>' +
       '<div class="cm-calib" id="cm-calib"><div class="cm-lights" id="cm-lights"></div><div class="cm-tip" id="cm-tip"></div><button type="button" class="cm-btn cm-deux" data-deux>Ajouter un deuxième téléphone</button>' +
@@ -892,6 +892,7 @@
     if (!box) return;
     var st = api && api.state ? api.state() : null, h = '';
     box.classList.toggle('waiting', waiting && mode === 'play');
+    if (window.PDCOnline && window.PDCOnline.camView(box, waiting, mode === 'play')) draw();
     if (mode === 'play') {
       var rem = st && st.rem != null ? st.rem - sum() : null, bust = rem != null && (rem < 0 || (st.dbl && rem === 1) || (st.dbl && rem === 0 && darts.length && darts[darts.length - 1].m !== 2));
       if (st && st.board) h = '<table class="cm-board"><tr><th></th>' + st.board.cols.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '<th>Pts</th></tr>' + st.board.rows.map(function (w, k) {
@@ -980,7 +981,7 @@
     waiting = false;
     if (far) { setMode('play'); visitClosed = farCount > 0; status(visitClosed ? 'Retirez d\'abord les fléchettes de la cible.' : 'Lancez quand le deuxième téléphone est prêt.'); wake(); refresh(); }
     else { setMode('calib'); picker(); startCam(); refresh(); }
-    if (window.PDCOnline) window.PDCOnline.showRemote($('cm-remote'));
+    if (window.PDCOnline) window.PDCOnline.showRemote($('cm-remote')); paint();
   }
   function close() {   // la touche Retour d'Android passe par retour.js
     if (!isOpen) return;

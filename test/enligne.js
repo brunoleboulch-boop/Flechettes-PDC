@@ -4,7 +4,7 @@
      par la branche « salon » de la base du club, le temps de la partie (voir « Secours »).
    - Scores : le moteur de match est celui de l'application (PDCMatch). Chaque téléphone envoie la colonne de son joueur, en entier, à chaque
      changement et à chaque reconnexion : une coupure ne fait donc rien perdre.
-   - Image : la caméra n'est envoyée qu'après l'accord de celui qui a créé la partie. Elle s'éteint à la fin de la partie. Le son, à part, demande l'accord des deux (voir « Vocal »). */
+   - Image : la caméra n'est envoyée qu'après l'accord de celui qui a créé la partie. Elle s'éteint à la fin de la partie. Le son, à part, demande l'accord des deux et continue sur la page du résultat (voir « Vocal »). */
 (function () {
   'use strict';
   var PROTO = 1, PREFIX = 'pdc-pornic-', K_SESS = 'pdc_online_sess', K_NAME = 'pdc_online_name', K_OPTS = 'pdc_online_opts', KEEP_MS = 3 * 60 * 60 * 1000;
@@ -169,10 +169,11 @@
     S.via = !!conn.rel; clearTimeout(relT); relT = null; if (!S.host && !conn.rel) relStop(rel);
     store(); clearInterval(tick); tick = setInterval(beat, PING);
     if (!inMatch && !S.fin) begin();
-    sendState(); callOut(); hide(); voxTell(true); voxSync(); paintBar(); wake();
+    sendState(); callOut(); hide(); voxTell(true); voxSync(); sendFrame(); paintBar(); wake();
   }
   function beat() {
     if (!conn || !linked) return;
+    if (S && S.fin && !inMatch && !shown('.ol-end')) { if (++away > 1) { leave(); return; } } else away = 0;   // page du résultat quittée : la liaison et le micro se ferment
     var R = conn.rel;
     if (!R || Date.now() - (R.pingAt || 0) > 9000) { if (R) R.pingAt = Date.now(); send({ t: 'ping' }); }
     if (Date.now() - seen > (R ? 32000 : DEAD)) lost();
@@ -337,6 +338,7 @@
     } else if (!linked) return;
     else if (d.t === 'st') onState(d);
     else if (d.t === 'vox') voxRecv(d);
+    else if (d.t === 'fr') { fr.his = okFrame(d); paintFrames(); }
     else if (d.t === 'cam') { if (!d.on) setRemote(null); }
     else if (d.t === 'bye') {
       voxReset(); gone = true; toast(S.names[1 - me()] + ' a quitté la partie');
@@ -358,16 +360,16 @@
     if (hisFin && inMatch && P().match.isOver()) P().match.finish();   // validé par l'adversaire : même résultat ici
   }
   function sendState() { if (S && S.last) send({ t: 'st', g: S.g, fin: S.fin, cols: S.last.cols, bull: S.last.bull, bn: S.last.bn }); else if (S) send({ t: 'st', g: S.g, fin: S.fin }); }
-  function changed(st) { if (!S) return; S.last = st; store(); sendState(); }
+  function changed(st) { if (!S) return; S.last = st; store(); sendState(); viewPaint(); }
 
   // ---------- Partie ----------
   var cbs = {
-    onFinish: function () { inMatch = false; voxReset(); bar = null; if (!S) return; S.fin = true; store(); sendState(); hisFin = false; stopCam(); salon(); },
-    onQuit: function () { inMatch = false; voxReset(); bar = null; leave(); }
+    onFinish: function () { inMatch = false; bar = null; viewClose(); if (!S) { voxReset(); return; } S.fin = true; store(); sendState(); hisFin = false; stopCam(); voxPaint(); salon(); },
+    onQuit: function () { inMatch = false; voxReset(); bar = null; viewClose(); leave(); }
   };
   function salon() { if (window.PDCSalon) window.PDCSalon.changed(); }
   function begin() {
-    hisFin = false; inMatch = true; salon();
+    hisFin = false; inMatch = true; away = 0; salon();
     if (window.PDCCamera && window.PDCCamera.isOpen()) window.PDCCamera.close();
     if (P().busy()) P().match.drop();
     P().start({ game: S.opts.game, dbl: S.opts.dbl, legs: S.opts.legs, names: S.names, me: me(), first: S.g % 2 }, cbs);
@@ -454,16 +456,125 @@
     k.on('error', function () {});
     k.answer();
   }
-  function setRemote(s) { remote = s; paintBar(); showRemote(document.getElementById('cm-remote')); }
+  function setRemote(s) { if (!s) fr.his = okFrame({}); remote = s; paintBar(); showRemote(document.getElementById('cm-remote')); }
   function attach(v, s) { if (!v) return; if (v.srcObject !== s) { v.srcObject = s; } if (s) { var p = v.play(); if (p) p.catch(function () {}); } }
-  function showRemote(v) { if (!v) return; if (!v.parentNode.querySelector('.ol-vox')) v.parentNode.appendChild(voxBox()); voxPaint(); attach(v, remote); v.classList.toggle('on', !!remote && linked); }
+  // Écran « Lecture en direct » : l'image de l'adversaire y est ajoutée, avec les boutons du vocal sous l'image.
+  function showRemote(v) {
+    if (!v) return;
+    var w = v.closest('.cm-view'), b = v.closest('.cm-ov');
+    if (!b.querySelector('.ol-vox')) {
+      w.insertAdjacentElement('afterend', voxBox());
+      w.insertAdjacentHTML('beforeend', '<button type="button" class="ol-sw" aria-label="Échanger la grande et la petite image" hidden>⇄</button><button type="button" class="ol-max" hidden>⤢ Cadrer</button>');
+      w.querySelector('.ol-sw').addEventListener('click', function () { swap(b.classList.contains('waiting') ? 'w' : 'm'); window.PDCCamera.refresh(); });
+      w.querySelector('.ol-max').addEventListener('click', viewOpen);
+    }
+    voxPaint(); attach(v, remote); paintFrames(); if (window.PDCCamera.isOpen()) window.PDCCamera.refresh();
+  }
+  // Appelé par camera.js à chaque changement ; répond vrai si la place de l'image a changé.
+  function camView(b, waiting, play) {
+    var on = !!(S && linked && remote && play), his = on && big[waiting ? 'w' : 'm'] === 'his', old = b.classList.contains('his-big');
+    var w = b.querySelector('.cm-remote'), sw = b.querySelector('.ol-sw'), mx = b.querySelector('.ol-max');
+    w.classList.toggle('on', on); b.classList.toggle('his-big', his);
+    if (sw) { sw.hidden = !on; mx.hidden = !(S && S.names && linked && play); }
+    paintFrames(); return old !== his;
+  }
+
+  // ---------- Les deux images : laquelle est en grand, et quel cadrage ----------
+  // big : c = saisie classique, m = vidéo à mon tour, w = vidéo au tour de l'adversaire. Le cadrage de ma caméra est envoyé :
+  // l'adversaire voit ma cible comme je l'ai cadrée. Celui de son image, je peux aussi le changer, sur mon écran seulement.
+  var K_BIG = 'pdc_ol_grand', K_FR = 'pdc_ol_cadre', away = 0, big = { c: 'his', m: 'me', w: 'his' }, fr = { me: okFrame({}), his: okFrame({}) }, frT = null, viewEl = null, ro = null;
+  try { var b0 = ls(K_BIG) || {}; Object.keys(big).forEach(function (k) { if (b0[k] === 'me' || b0[k] === 'his') big[k] = b0[k]; }); } catch (e) {}
+  try { fr.me = okFrame(ls(K_FR) || {}); } catch (e) {}
+  function okFrame(d) { var f = function (v, a, b, z) { return typeof v === 'number' && isFinite(v) ? Math.max(a, Math.min(b, v)) : z; }; return { z: f(d.z, 1, 5, 1), x: f(d.x, 0, 1, 0.5), y: f(d.y, 0, 1, 0.5) }; }
+  function sendFrame() { if (linked) send({ t: 'fr', z: fr.me.z, x: fr.me.x, y: fr.me.y }); }
+  function shown(q) { var e = document.querySelector(q); return !!e && e.getClientRects().length > 0; }
+  function swap(k) { big[k] = big[k] === 'me' ? 'his' : 'me'; lset(K_BIG, big); }
+  function pairHtml() { return '<div class="ol-p" data-p="his"><video class="ol-his" playsinline muted autoplay></video></div><div class="ol-p" data-p="me"><video class="ol-self" playsinline muted autoplay></video></div><div class="ol-none"></div><button type="button" class="ol-sw" aria-label="Échanger la grande et la petite image">⇄</button>'; }
+  function pairPaint(box) {
+    var me1 = !!cam && (big.c === 'me' || !remote && !!viewEl && box === viewEl.querySelector('.ol-stage')), o = S.names[1 - me()], n = box.querySelector('.ol-none');
+    attach(box.querySelector('.ol-his'), remote); attach(box.querySelector('.ol-self'), cam);
+    [].forEach.call(box.querySelectorAll('.ol-p'), function (p) { var m = p.dataset.p === 'me'; p.classList.toggle('lg', m === me1); p.classList.toggle('sm', m !== me1); p.hidden = !(m ? cam : remote); });
+    n.hidden = me1 || !!remote; n.textContent = linked ? o + ' n\'envoie pas d\'image' : '';
+    box.querySelector('.ol-sw').hidden = !cam || !remote;
+    return me1 ? 'me' : 'his';
+  }
+  // Taille affichée : zoom 1 = image entière ; ensuite, un carré de plus en plus petit autour du centre choisi, quelle que soit la forme du cadre.
+  function geo(v, f) {
+    var b = v.parentNode, W = b.clientWidth, H = b.clientHeight, w = v.videoWidth, h = v.videoHeight; if (!W || !H || !w || !h) return null;
+    var fit = Math.min(W / w, H / h), s = fit + (Math.min(W, H) / Math.min(w, h) * f.z - fit) * Math.min(1, (f.z - 1) * 2);
+    var lim = function (c, q, Q) { var m = Math.max(0, (q * s - Q) / 2); return Math.max(-m, Math.min(m, (0.5 - c) * q * s)); };
+    return { s: s, k: s / fit, w: w, h: h, dx: lim(f.x, w, W), dy: lim(f.y, h, H) };
+  }
+  function frame(v, f) {
+    if (!v) return;
+    if (!v._ol) { v._ol = true; v.addEventListener('resize', paintFrames); v.addEventListener('loadedmetadata', paintFrames); if (window.ResizeObserver) { ro = ro || new ResizeObserver(paintFrames); ro.observe(v.parentNode); } }
+    var g = geo(v, f); v.style.transform = g && f.z > 1 ? 'translate(' + g.dx.toFixed(1) + 'px,' + g.dy.toFixed(1) + 'px) scale(' + g.k.toFixed(4) + ')' : '';
+  }
+  function paintFrames() {
+    [].forEach.call(document.querySelectorAll('.ol-his, #cm-remote'), function (v) { frame(v, fr.his); });
+    [].forEach.call(document.querySelectorAll('.ol-self'), function (v) { frame(v, fr.me); });
+  }
+  function viewOpen() {
+    if (!S || !S.names) return;
+    if (!viewEl) {
+      viewEl = document.createElement('div'); viewEl.className = 'ol-ov ol-view'; viewEl.setAttribute('role', 'dialog'); viewEl.setAttribute('aria-modal', 'true'); viewEl.setAttribute('aria-label', 'Les deux images');
+      viewEl.innerHTML = '<div class="ol-vh"><button type="button" class="tool-btn" data-a="close">✕ Fermer</button><b></b></div><div class="ol-stage">' + pairHtml() + '</div><div class="ol-vp"><div class="ol-vt"></div>' +
+        '<label class="ol-vz">Zoom <input type="range" min="1" max="5" step="0.05"></label><div class="ol-two"><button type="button" class="tool-btn" data-a="reset">Image entière</button><button type="button" class="tool-btn" data-a="cam"></button></div></div>';
+      viewEl.querySelector('.ol-vp').appendChild(voxBox()); document.body.appendChild(viewEl);
+      viewEl.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-a]'), a = b && b.dataset.a;
+        if (a === 'close') viewClose(); else if (a === 'reset') reframe({}); else if (a === 'cam') toggleCam();
+        else if (e.target.closest('.ol-sw')) { swap('c'); paintBar(); }
+      });
+      viewEl.querySelector('input').addEventListener('input', function (e) { var f = fr[viewWho()]; reframe({ z: parseFloat(e.target.value), x: f.x, y: f.y }); });
+      gestures(viewEl.querySelector('.ol-stage'));
+    }
+    viewEl.classList.add('show'); paintBar();
+  }
+  function viewClose() { if (viewEl) viewEl.classList.remove('show'); }
+  function viewWho() { return viewEl.dataset.who === 'me' ? 'me' : 'his'; }
+  function reframe(f) {
+    var w = viewWho(); fr[w] = okFrame(f); paintFrames(); viewEl.querySelector('input').value = fr[w].z;
+    if (w === 'me') { lset(K_FR, fr.me); if (!frT) frT = setTimeout(function () { frT = null; sendFrame(); }, 400); }
+  }
+  function gestures(el) {   // un doigt déplace, deux doigts zooment
+    var pts = {}, st = null;
+    var start = function () { var k = Object.keys(pts), f = fr[viewWho()], a = pts[k[0]], b = pts[k[1]]; st = a ? { n: k.length, f: f, x: b ? (a.x + b.x) / 2 : a.x, y: b ? (a.y + b.y) / 2 : a.y, d: b ? Math.hypot(a.x - b.x, a.y - b.y) : 0 } : null; };
+    el.addEventListener('pointerdown', function (e) { if (e.target.closest('button')) return; pts[e.pointerId] = { x: e.clientX, y: e.clientY }; try { el.setPointerCapture(e.pointerId); } catch (er) {} start(); });
+    el.addEventListener('pointermove', function (e) {
+      if (!pts[e.pointerId] || !st) return; pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var k = Object.keys(pts), a = pts[k[0]], b = pts[k[1]], z = st.f.z, v = el.querySelector('.ol-p.lg video');
+      if (b && st.d > 0) z = okFrame({ z: st.f.z * Math.hypot(a.x - b.x, a.y - b.y) / st.d }).z;
+      var g = v && geo(v, { z: z, x: st.f.x, y: st.f.y }); if (!g) return;
+      var x = b ? (a.x + b.x) / 2 : a.x, y = b ? (a.y + b.y) / 2 : a.y, W = v.parentNode.clientWidth, H = v.parentNode.clientHeight, sw = g.w * g.s, sh = g.h * g.s;
+      var cl = function (dx, q, Q) { var m = Math.max(0, (q - Q) / 2); return 0.5 - Math.max(-m, Math.min(m, dx)) / q; };   // le centre gardé est celui qu'on voit : pas de course morte au bord
+      reframe({ z: z, x: cl(g.dx + x - st.x, sw, W), y: cl(g.dy + y - st.y, sh, H) });
+    });
+    ['pointerup', 'pointercancel'].forEach(function (n) { el.addEventListener(n, function (e) { if (pts[e.pointerId]) { delete pts[e.pointerId]; start(); } }); });
+  }
+  function viewPaint() {
+    if (!viewEl || !viewEl.classList.contains('show')) return;
+    if (!S || !S.names) { viewClose(); return; }
+    var o = S.names[1 - me()], w = viewEl.dataset.who = pairPaint(viewEl.querySelector('.ol-stage'));
+    viewEl.querySelector('b').textContent = gone ? o + ' a quitté la partie' : (document.querySelector('.tm-screen.away') ? 'À ' + o + ' de lancer' : 'À vous de lancer');
+    viewEl.querySelector('.ol-vt').innerHTML = w === 'me' ? '<b>Ma caméra.</b> Glissez l\'image et zoomez : ' + esc(o) + ' voit votre cible avec ce cadrage.' : '<b>Image de ' + esc(o) + '.</b> Glissez l\'image et zoomez : cela ne change que votre écran.';
+    viewEl.querySelector('input').value = fr[w].z; viewEl.querySelector('[data-a=cam]').textContent = camOn ? 'Couper ma caméra' : 'Montrer ma cible';
+  }
+  // Page du résultat : on reste en ligne, donc on peut continuer à parler.
+  function paintEnd() {
+    var e = document.querySelector('.ol-end'); if (!e) return;
+    if (!e.firstChild) { e.innerHTML = '<div class="ol-line"><span></span></div>'; e.appendChild(voxBox()); }
+    var on = !!(S && S.names && S.fin); e.hidden = !on; if (!on) return;
+    var o = S.names[1 - me()], l = e.querySelector('.ol-line span');
+    l.className = linked ? '' : 'bad'; l.textContent = gone ? o + ' a quitté la partie' : linked ? '● Toujours en ligne avec ' + o + '. Le vocal se ferme quand vous quittez cette page.' : 'Liaison coupée, reconnexion…';
+  }
   function wake() { try { if (navigator.wakeLock && !document.hidden) navigator.wakeLock.request('screen').then(function (l) { if (S) lock = l; else l.release(); }, function () {}); } catch (e) {} }
 
   // ---------- Vocal : seulement si les deux joueurs ont dit oui, pendant le match ----------
   // Liaison directe : les deux micros sont ouverts, chacun peut couper le sien. Passage par la base du club : pas de vocal en direct, mais des
   // messages parlés de 15 secondes au plus, chiffrés comme les photos. Le micro n'est ouvert que lorsqu'il sert et se tait pendant les annonces.
   var vox = { me: false, his: false, mute: false, hisMute: false, mic: null, id: 0, out: null, inc: null, err: '', rec: null, timer: null, quiet: 0, since: 0, el: null, queue: [] }, REC_MS = 15000;
-  function voxOn() { return !!(linked && conn && inMatch && vox.me && vox.his); }
+  function voxOn() { return !!(linked && conn && S && S.names && vox.me && vox.his); }
   function voxLive() { return voxOn() && !conn.rel; }
   function voxTell(sync) { send({ t: 'vox', on: vox.me, mute: vox.mute, sync: !!sync }); }
   function voxStart() { vox.err = ''; vox.me = true; vox.mute = false; voxTell(); voxSync(); }
@@ -486,7 +597,7 @@
       return s;
     }, function (e) {
       if (id !== vox.id) return null;
-      voxEnd(e && e.name === 'NotAllowedError' ? 'Micro refusé. Pour l\'autoriser : Paramètres d\'Android, Applications, Chrome, Autorisations, Micro.' : 'Micro indisponible sur cet appareil.');
+      voxEnd(e && e.name === 'NotAllowedError' ? 'Micro refusé. Pour l\'autoriser : ' + (/Android/.test(navigator.userAgent) ? 'Paramètres d\'Android, Applications, Chrome, Autorisations, Micro.' : 'réglages de l\'appareil, puis le navigateur, puis Micro.') : 'Micro indisponible sur cet appareil.');
       return null;
     });
   }
@@ -592,7 +703,7 @@
     return '<span' + (vox.mute ? '' : ' class="rec"') + '>' + (!vox.inc || !vox.out ? 'Ouverture du vocal…' : (vox.mute ? 'Votre micro est coupé' : '● Votre micro est ouvert') + (vox.hisMute ? ' · ' + o + ' a coupé le sien' : '')) + '</span>' + b('mute', vox.mute ? 'Rouvrir mon micro' : 'Couper mon micro') + b('stop', 'Arrêter');
   }
   function voxPaint() {
-    var h = S && S.names && inMatch && linked ? voxHtml() : '';
+    paintEnd(); var h = S && S.names && linked ? voxHtml() : '';
     document.querySelectorAll('.ol-vox').forEach(function (e) { if (e._h !== h) { e._h = h; e.innerHTML = h; } e.hidden = !h; });
   }
   function voxBox() {
@@ -612,17 +723,17 @@
   // ---------- Bandeau du match ----------
   function mountBar(el) {
     bar = el; if (!bar) return;
-    bar.innerHTML = '<div class="ol-vid"><video class="ol-his" playsinline muted autoplay></video><div class="ol-none"></div><video class="ol-self" playsinline muted autoplay></video></div>' +
+    bar.innerHTML = '<div class="ol-vid">' + pairHtml() + '<button type="button" class="ol-max">⤢ <i>Agrandir, cadrer</i></button></div>' +
       '<div class="ol-line"><span></span><button type="button"></button></div>';
     bar.querySelector('.ol-line button').addEventListener('click', toggleCam);
+    bar.querySelector('.ol-vid').addEventListener('click', function (e) { if (e.target.closest('.ol-sw')) { swap('c'); paintBar(); } else viewOpen(); });
     bar.appendChild(voxBox()); paintBar();
   }
   function paintBar() {
-    voxPaint();
+    voxPaint(); viewPaint(); paintFrames();
     if (!bar || !S || !S.names) return;
-    var o = S.names[1 - me()], n = bar.querySelector('.ol-none'), l = bar.querySelector('.ol-line span'), v = bar.querySelector('.ol-self');
-    attach(bar.querySelector('.ol-his'), remote); attach(v, cam); v.style.display = cam ? '' : 'none';
-    n.style.display = remote ? 'none' : ''; n.textContent = linked ? o + ' n\'envoie pas d\'image' : '';
+    var o = S.names[1 - me()], l = bar.querySelector('.ol-line span');
+    pairPaint(bar.querySelector('.ol-vid')); paintFrames();
     l.className = linked ? '' : 'bad';
     l.textContent = gone ? o + ' a quitté la partie' : (linked ? (camErr || '● En ligne avec ' + o + (conn && conn.rel ? ' · une photo toutes les ' + SNAP / 1000 + ' secondes' : '')) : 'Liaison coupée, reconnexion… Les scores sont gardés.');
     bar.querySelector('.ol-line button').textContent = camOn ? 'Couper ma caméra' : 'Montrer ma cible';
@@ -759,7 +870,7 @@
     host: function (key, vs) { return fromSalon(true, '', key, vs); }, join: function (code, key, vs) { return fromSalon(false, code, key, vs); },
     accepted: function () { if (S && S.host && !linked && !S.yes) { S.yes = true; if (!msgErr) say(S.vs + ' a accepté. Liaison en cours…'); setTimeout(function () { if (!inAt) refresh(); }, 5000); } },
     sure: sure, findCode: findCode, openWith: function (code) { openHome(code); }, status: function () { return inMatch ? 'match' : (S ? (S.names ? 'fin' : 'wait') : ''); }, name: name, setName: function (n) { lset(K_NAME, cleanName(n)); }, game: function () { return opts().game; },
-    changed: changed, mountBar: mountBar, rematch: rematch, leave: function () { leave(); hide(); }, showRemote: showRemote, changeCam: function () { if (S && cam) { stopCam(); startCam(); } }, camStream: function () { return S && camOn ? cam : null; } };
+    changed: changed, mountBar: mountBar, rematch: rematch, leave: function () { leave(); hide(); }, showRemote: showRemote, camView: camView, changeCam: function () { if (S && cam) { stopCam(); startCam(); } }, camStream: function () { return S && camOn ? cam : null; } };
   function init() { var t = document.getElementById('home-online'); if (t) t.addEventListener('click', function () { openHome(''); }); note(); fromLink(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

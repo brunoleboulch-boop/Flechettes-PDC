@@ -35,6 +35,7 @@
     if ($('#cq-ov.show')) { $('#cq-no').click(); return; }   // question : Retour vaut toujours « non »
     if ($('#cx-ov.show')) { $('#cx-close').click(); return; }   // liste de choix, toujours au premier plan
     if (click('#dx-ov.show [data-a="close"]')) return;
+    if (click('.ol-view.show [data-a="close"]')) return;   // les deux images en grand, par-dessus la partie
     if (cam()) { window.PDCCamera.back(); return; }
     var pt = $('#pt-ov.show'), v = nav.current();
     if (pt) { $('#pt-skip').click(); return; }   // passe la photo : la partie continue
