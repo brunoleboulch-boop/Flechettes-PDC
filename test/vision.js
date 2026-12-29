@@ -718,8 +718,8 @@
     var f = fit(v, old); if (!f || f.move > 40) return false;
     var H = this.H, w = v; if (f.move > 0.4) { this.H = norm(mul(H, f.M)); w = this.view(g); }
     var cam = cameraPose(this.H, this.o.w, this.o.h, this.o.zoom); this.H = H;
-    var E = quiet(diffMap(w, old)), e = strong(E), d = e.big >= 45 && e.n < 0.16 * NP ? findDart(w, E, cam, null) : null;
-    return !!d && d.score > 60 && d.len > 50;
+    var E = quiet(diffMap(w, old)), e = strong(E), d = e.big >= 400 && e.n < 0.16 * NP ? findDart(w, E, cam, null) : null;   // de minces restes de fils peuvent dessiner une droite : on veut une tache nette
+    return !!d && d.score > 40 && d.len > 50;
   };
   Tracker.prototype.note = function (t, a, b) { this.log.push([Math.round(this.at || 0), t, a || 0, b || 0]); if (this.log.length > 60) this.log.shift(); };   // journal joint aux essais
   // Recale la vue si la caméra a bougé ou refait sa mise au point depuis l'image de la cible vide.
@@ -764,7 +764,7 @@
   // Retrait commencé, mais la cible ne ressemble plus tout à fait à l'image de départ (lumière, chiffre déplacé) :
   // si plus rien n'a la forme d'une fléchette pendant 3 s, elle est vide.
   Tracker.prototype.over = function (v, g, now) {
-    var E = quiet(diffMap(v, this.vide)), e = strong(E), d = e.big >= 45 && e.n <= 0.16 * NP ? findDart(v, E, this.cam, null) : null;
+    var E = quiet(diffMap(v, this.vide)), e = strong(E), d = e.big >= 250 && e.n <= 0.16 * NP ? findDart(v, E, this.cam, null) : null;
     if (e.n > 0.16 * NP || (d && d.score > 30 && d.len > 40)) { this.stuck = 0; return false; }
     if (e.big < 45) return false;   // vraiment vide : traité juste après
     if (!this.stuck) this.stuck = now;
