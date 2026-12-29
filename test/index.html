@@ -416,9 +416,8 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   #panel-x501table .player-card.frozen .player-total-label,
   #panel-x501table .player-card.frozen .player-checkout { color: #0b3a5c; border-bottom-color: #3b82c4; text-shadow: 0 1px 0 rgba(255,255,255,.7); }
   #panel-x501table .player-card.frozen .remove-player-btn { color: #0b3a5c; }
-  #panel-x501table .player-card.frozen::after { content: '❄ gelé ❄'; position: absolute; bottom: 0; left: 0; right: 0; transform: none; text-align: center; background: rgba(59,130,196,.88); color: #fff; font-size: 0.66rem; font-weight: 700; padding: 2px 0; border-radius: 0; }
+  #panel-x501table .player-card.frozen::after { content: 'gelé'; position: absolute; bottom: 0; left: 0; right: 0; transform: none; text-align: center; background: rgba(59,130,196,.88); color: #fff; font-size: 0.66rem; font-weight: 700; padding: 2px 0; border-radius: 0; }
   #panel-x501table th.col-head.frozen { background: #b9e3f7; color: #0b3a5c; }
-  #panel-x501table th.col-head.frozen::after { content: ' ❄'; }
   #panel-x501table .score-input.freeze-cell { text-decoration: line-through; color: #3b82c4; background: rgba(59,130,196,.12); }
   /* Le tableau défile avec la page ; la bande des joueurs puis la ligne des noms restent collées en haut de l'écran. */
   #panel-x501table .table-scroll.sticky-head { overflow: visible; overflow: clip; max-height: none; min-height: 0; }
@@ -764,7 +763,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261230-0300-test">
+<meta name="pdc-build" content="20261230-0400-test">
 </head>
 <body>
 <script src="ouverture.js"></script>
@@ -802,7 +801,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       <div class="pg-eyebrow">Club de Pornic · COPIE DE TEST</div>
       <h2 class="hero-title">Pornic<br>vise <span>juste</span>.</h2>
       <p class="hero-sub">Comptez les points, fêtez les 180 et suivez la progression de tout le club.</p>
-      <button type="button" class="hero-btn" data-go="play">▶ Nouvelle partie</button>
+      <button type="button" class="hero-btn" data-go="play"><i class="ic ic-play"></i> Nouvelle partie</button>
       <div class="hero-note" id="home-play-note"></div>
     </section>
     <div class="home-tiles">
@@ -828,10 +827,10 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       <div class="snd-h" style="margin-top:0;"><label class="snd-sw"><input type="checkbox" id="snd-on"> Annonces et applaudissements</label></div>
       <label class="snd-l" for="snd-voice">Voix de l'annonceur</label>
       <select id="snd-voice" class="text-field"></select>
-      <div class="snd-row"><button type="button" class="tool-btn" id="snd-test-voice">▶ Écouter la voix</button></div>
+      <div class="snd-row"><button type="button" class="tool-btn" id="snd-test-voice"><i class="ic ic-play"></i> Écouter la voix</button></div>
       <label class="snd-l" for="snd-vol">Volume des applaudissements</label>
       <input type="range" id="snd-vol" min="20" max="100" step="10">
-      <div class="snd-row"><button type="button" class="tool-btn" id="snd-test-clap">👏 Tester les applaudissements</button></div>
+      <div class="snd-row"><button type="button" class="tool-btn" id="snd-test-clap">Tester les applaudissements</button></div>
       <p class="hint" style="text-align:left;margin:8px 0 0;">Les voix disponibles dépendent de ton téléphone. Pense à monter le volume et à désactiver le mode silencieux.</p>
     </section></div>
   </div>
@@ -850,8 +849,8 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     </div>
     <div class="card" id="records-panel" style="display:none;max-width:560px;margin:0 auto 16px;">
     <div class="field-label">Meilleurs scores</div>
-    <input class="text-field" type="search" id="records-search" placeholder="🔍 Rechercher un joueur ou une équipe" autocomplete="off" style="margin:8px 0 4px;width:100%;box-sizing:border-box;">
-    <select class="text-field" id="records-game" style="margin:8px 0 4px;"></select>
+    <input class="text-field" type="search" id="records-search" placeholder="Rechercher un joueur ou une équipe" autocomplete="off" style="margin:8px 0 4px;width:100%;box-sizing:border-box;">
+    <select class="text-field" id="records-game" aria-label="Jeu" style="margin:8px 0 4px;"></select>
     <div class="hint" id="records-sync" style="margin:6px 0 0;text-align:left;"></div>
     <div id="records-body"></div>
     <p class="hint" id="records-note" style="margin-top:12px;">Les scores sont enregistrés sur cet appareil. Les joueurs nommés « Joueur 1 », « Joueur 2 »… ne sont pas comptabilisés : saisissez un vrai nom.</p>
@@ -919,11 +918,11 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     <button class="game-tab active" data-mode="capital">Capital</button>
     <button class="game-tab" data-mode="x501table">X01 tableau</button>
     <button class="game-tab" data-mode="cricket">Cricket</button>
-    <button class="tool-btn" id="roster-toggle" title="Joueurs et équipes" aria-label="Joueurs et équipes">👥</button>
+    <button class="tool-btn" id="roster-toggle" title="Joueurs et équipes" aria-label="Joueurs et équipes"><i class="ic ic-team"></i></button>
   </div>
 
   <div class="toolbar" style="display:none;">
-    <button class="tool-btn" id="records-toggle">🏆 Meilleurs scores</button>
+    <button class="tool-btn" id="records-toggle"><i class="ic ic-cup"></i> Meilleurs scores</button>
   </div>
 
   
@@ -937,7 +936,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     <div class="toolbar">
       <button class="tool-btn primary" id="cap-addPlayer">+ Joueur</button>
       <button class="tool-btn" id="cap-reset">Réinitialiser</button>
-      <button class="tool-btn" id="cap-validate">✔ Valider la partie</button>
+      <button class="tool-btn" id="cap-validate">✓ Valider la partie</button>
     </div>
     <div class="players-strip" id="cap-playersStrip"></div>
     <div class="table-scroll sticky-head">
@@ -965,7 +964,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     </div>
     <div class="freeze-bar">
       <label class="fz-opt"><input type="checkbox" id="x501t-freeze"> Équipes 2 contre 2 avec freeze</label>
-      <select id="x501t-pairing" class="text-field" style="display:none;">
+      <select id="x501t-pairing" aria-label="Équipes" class="text-field" style="display:none;">
         <option value="alt">Équipes : J1 + J3 contre J2 + J4</option>
         <option value="seq">Équipes : J1 + J2 contre J3 + J4</option>
       </select>
@@ -1048,7 +1047,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
 
     <div id="x01-winner" style="display:none;">
       <div class="winner-block">
-        <div class="trophy">🏆</div>
+        <div class="trophy"><i class="ic ic-cup"></i></div>
         <div class="wname" id="x01-winner-name">—</div>
       </div>
       <div class="card" id="x01-winner-stats"></div>
@@ -1068,7 +1067,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         <button class="tool-btn primary" id="ct-addPlayer">+ Joueur</button>
         <button class="tool-btn" id="ct-undo">↺ Annuler</button>
         <button class="tool-btn" id="ct-reset">Réinitialiser</button>
-        <button class="tool-btn" id="ct-validate">✔ Valider la partie</button>
+        <button class="tool-btn" id="ct-validate">✓ Valider la partie</button>
       </div>
       <div class="freeze-bar">
         <label class="fz-opt"><input type="checkbox" id="ct-cut"> Cut Throat (les points vont aux adversaires)</label>
@@ -1123,7 +1122,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
 
     <div id="cricket-winner" style="display:none;">
       <div class="winner-block">
-        <div class="trophy">🏆</div>
+        <div class="trophy"><i class="ic ic-cup"></i></div>
         <div class="wname" id="cricket-winner-name">—</div>
       </div>
       <div class="card" id="cricket-winner-stats"></div>
@@ -1705,8 +1704,8 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
           touched = true;
           var who = team ? (pl.name + ' (' + members.join(' + ') + ')') : pl.name;
           var text = who + ' : ' + fmt(def, v) + (def.unit || '') + ' — ' + def.label + ' (' + game.label + ')';
-          if (clubBefore && better(def, v, clubBefore.v)) messages.push(team ? ('🏆 Record des équipes battu ! ' + text) : ('🏆 Record du club battu ! ' + text));
-          else if (cur) messages.push(team ? ('⭐ Record d\'équipe battu ! ' + text) : ('⭐ Record personnel battu ! ' + text));
+          if (clubBefore && better(def, v, clubBefore.v)) messages.push(team ? ('Record des équipes battu ! ' + text) : ('Record du club battu ! ' + text));
+          else if (cur) messages.push(team ? ('Record d\'équipe battu ! ' + text) : ('Record personnel battu ! ' + text));
         }
       });
       if (touched) {
@@ -1760,7 +1759,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var h = '<div class="rec-title" style="font-size:0.95rem;">' + list.length + ' résultat' + (list.length > 1 ? 's' : '') + ' — touchez un nom pour voir ses records</div>';
       h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;">';
       list.slice(0, 40).forEach(function(e){
-        h += '<button type="button" class="pick-chip rec-link" data-k="' + esc(e.key) + '">' + esc(e.name) + (e.team ? ' 👥' : '') + '</button>';
+        h += '<button type="button" class="pick-chip rec-link" data-k="' + esc(e.key) + '">' + esc(e.name) + (e.team ? ' <i class="ic ic-team"></i>' : '') + '</button>';
       });
       return h + '</div>';
     }
@@ -1769,7 +1768,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var data = load(), team = isTeamKey(key);
       var info = allKnown()[key] || { key: key, name: key, team: team, games: 0, mb: [] };
       var h = '<button type="button" class="tool-btn rec-back" style="margin:8px 0 0;">← Retour</button>';
-      h += '<div class="rec-title" style="margin-top:8px;">' + (team ? '👥 ' : '') + esc(info.name) + '</div>';
+      h += '<div class="rec-title" style="margin-top:8px;">' + (team ? '<i class="ic ic-team"></i> ' : '') + esc(info.name) + '</div>';
       if (team && info.mb.length) h += '<div class="hint" style="margin:0 0 6px;text-align:left;">' + membersHtml(info.mb) + '</div>';
       var any = false;
       ORDER.forEach(function(gk){
@@ -1803,7 +1802,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
             });
           });
         });
-        if (tr) h += '<div class="rec-title" style="font-size:0.95rem;">👥 Records en équipe</div><div class="table-scroll"><table class="rec-table"><thead><tr><th>Jeu</th><th>Équipe</th><th>Mesure</th><th>Score</th></tr></thead><tbody>' + tr + '</tbody></table></div>';
+        if (tr) h += '<div class="rec-title" style="font-size:0.95rem;"><i class="ic ic-team"></i> Records en équipe</div><div class="table-scroll"><table class="rec-table"><thead><tr><th>Jeu</th><th>Équipe</th><th>Mesure</th><th>Score</th></tr></thead><tbody>' + tr + '</tbody></table></div>';
       }
       return h;
     }
@@ -1850,7 +1849,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         h += '</tbody></table></div>';
       }
       if (tkeys.length) {
-        h += '<div class="rec-title" style="font-size:0.95rem;">👥 Équipes</div>';
+        h += '<div class="rec-title" style="font-size:0.95rem;"><i class="ic ic-team"></i> Équipes</div>';
         h += podiumTable('Podium des équipes', true);
         h += '<div class="rec-title" style="font-size:0.95rem;">Meilleurs scores par équipe</div>';
         h += '<div class="table-scroll"><table class="rec-table"><thead><tr><th>Équipe</th>';
@@ -1894,7 +1893,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         game.metrics.forEach(function(m){
           var list = ranking(g, m, true);
           if (!list.length) return;
-          lines.push('👥 ' + m.label + ' : ' + list.slice(0, 3).map(function(e, i){ return (i + 1) + '. ' + e.name + (e.mb.length ? ' (' + e.mb.join(' + ') + ')' : '') + ' ' + fmt(m, e.v) + (m.unit || ''); }).join(' · '));
+          lines.push('• Équipes, ' + m.label + ' : ' + list.slice(0, 3).map(function(e, i){ return (i + 1) + '. ' + e.name + (e.mb.length ? ' (' + e.mb.join(' + ') + ')' : '') + ' ' + fmt(m, e.v) + (m.unit || ''); }).join(' · '));
         });
         if (lines.length) { any = true; out.push(''); out.push(game.label); Array.prototype.push.apply(out, lines); }
       });
@@ -2270,8 +2269,8 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var best = Records.clubBest('capital', 'score');
       var bestTeam = Records.clubBestTeam('capital', 'score');
       var parts = [];
-      if (best) parts.push('🏆 Record : ' + best.name + ' — ' + Records.format('capital', 'score', best.v));
-      if (bestTeam) parts.push('👥 Équipe : ' + bestTeam.name + ' — ' + Records.format('capital', 'score', bestTeam.v));
+      if (best) parts.push('Record : ' + best.name + ' — ' + Records.format('capital', 'score', best.v));
+      if (bestTeam) parts.push('Équipe : ' + bestTeam.name + ' — ' + Records.format('capital', 'score', bestTeam.v));
       recordEl.textContent = parts.join('   ');
     }
     // Les records ne sont enregistrés qu'à la validation de la partie (bouton « Valider la partie »).
@@ -2298,7 +2297,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       return n;
     }
     var validateBtn = document.getElementById('cap-validate');
-    function resetValidateBtn() { if (validateBtn) { validateBtn.textContent = '✔ Valider la partie'; validateBtn.classList.remove('done'); } }
+    function resetValidateBtn() { if (validateBtn) { validateBtn.textContent = '✓ Valider la partie'; validateBtn.classList.remove('done'); } }
     function validateGame() {
       var cards = Array.from(playersStrip.querySelectorAll('.player-card'));
       var rows = bodyRows.children.length;
@@ -2320,7 +2319,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       named.forEach(function(p){ if (p.total > 0) Records.submit('capital', p.name, { score: p.total }); });
       renderRecord();
       Records.toast('Partie validée : ' + named.length + ' score(s) traité(s).');
-      validateBtn.textContent = '✔ Partie validée';
+      validateBtn.textContent = '✓ Partie validée';
       validateBtn.classList.add('done');
     }
     if (validateBtn) validateBtn.addEventListener('click', validateGame);
@@ -2808,7 +2807,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       }
       checkoutEl.classList.remove('has-out', 'has-alt');
       if (finished) {
-        checkoutEl.textContent = '🏆 Partie terminée !';
+        checkoutEl.textContent = 'Partie terminée !';
         checkoutState[col] = null;
       } else if (sim.frozen[col] && remaining >= 2 && remaining <= 170) {
         checkoutEl.textContent = 'Sortie interdite';
@@ -3582,7 +3581,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     function updateStatus(c) {
       var last = hist.length ? hist[hist.length - 1] : null;
       var txt = last ? ('Dernière saisie : ' + nameOf(last.p) + ' +' + last.n + ' sur le ' + label(last.t) + '.') : 'Tapez les marques du tour dans la colonne du joueur.';
-      if (c.winner >= 0) txt += '   🏆 ' + nameOf(c.winner) + (cut ? ' gagne (moins de points, tout fermé).' : ' gagne (tout fermé, le plus de points).');
+      if (c.winner >= 0) txt += '   ' + nameOf(c.winner) + (cut ? ' gagne (moins de points, tout fermé).' : ' gagne (tout fermé, le plus de points).');
       statusEl.textContent = txt;
     }
 
@@ -3597,7 +3596,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         }
       } catch(e) {}
     }
-    function resetValidate() { validateBtn.textContent = '✔ Valider la partie'; validateBtn.classList.remove('done'); }
+    function resetValidate() { validateBtn.textContent = '✓ Valider la partie'; validateBtn.classList.remove('done'); }
 
     function removePlayer(i) {
       if (names.length <= 2) return;
@@ -3633,7 +3632,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       if (!confirm(msg)) return;
       named.forEach(function(p){ if (p.pts > 0) Records.submit('cricket', p.name, { points: p.pts }); });
       toast('Partie validée : ' + named.length + ' joueur(s) traité(s).');
-      validateBtn.textContent = '✔ Partie validée'; validateBtn.classList.add('done');
+      validateBtn.textContent = '✓ Partie validée'; validateBtn.classList.add('done');
     });
 
     // COPIE DE TEST : Cricket tableau par la caméra. Le joueur suit la dernière saisie ; toucher sa ligne lui donne la main.
@@ -4624,7 +4623,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         var cls = 'tm-card' + (turn ? ' turn' : '') + (winner === p ? ' won' : '');
         var co = (M.dbl && !L.pending && rem >= 2 && rem <= 170) ? checkout(rem) : '';
         var avg = tot.vol[p] ? '<span>moy. ' + fmt1(tot.pts[p] / tot.vol[p]) + '</span>' : '<span>&nbsp;</span>';
-        var first = (!L.pending && L.starter === p) ? '<span class="tm-start" title="Lance en premier">▶</span> ' : '', who = M.teams && turn ? thrower(L.idx, L.next.r, p) : null;
+        var first = (!L.pending && L.starter === p) ? '<span class="tm-start" title="Lance en premier"><i class="ic ic-play"></i></span> ' : '', who = M.teams && turn ? thrower(L.idx, L.next.r, p) : null;
         var label = M.teams ? M.teams[p].map(function(x, i){ return '<span class="tm-mb' + (x === who ? ' on' : '') + '">' + (i ? '' : first) + esc(x) + '</span>'; }).join('') : first + esc(nm);
         return '<div class="' + cls + '"><div class="tm-name">' + label + '</div>' +
           '<div class="tm-rem num">' + rem + '</div>' +
@@ -4696,7 +4695,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
         '<button class="tm-back" data-m="back"' + ((lv && mine(lv.p)) || edit || typed ? '' : ' disabled') + '><span class="ico">↺</span><span>Retour</span></button></div>' +
         '<div class="tm-sub tm-backsub">' + sub + '</div>' + keysHtml();
     }
-    function sndLabel() { return Sound.muted() ? '🔇' : '🔊'; }
+    function sndLabel() { return '<i class="ic ic-' + (Sound.muted() ? 'mute' : 'sound') + '"></i>'; }
     function patch() {
       if (!M) return null;
       var C = calc();
@@ -4709,7 +4708,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       el('tm-tabs').innerHTML = tabsHtml(C);
       el('tm-body').innerHTML = L.pending ? bullHtml() : histHtml(L);
       el('tm-foot').innerHTML = footHtml(C, L);
-      var snd = el('tm-snd'); if (snd) snd.textContent = sndLabel();
+      var snd = el('tm-snd'); if (snd) snd.innerHTML = sndLabel();
       if (M.net) { var ns = box.querySelector('.tm-screen'), away = !C.over && !!L.next && !mine(L.next.p) && !edit; if (ns) { ns.classList.add('net'); ns.classList.toggle('away', away); } }
       save();
       return C;
@@ -4906,7 +4905,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       else if (a === 'del') delDigit();
       else if (a === 'ok-visit') commit();
       else if (a === 'back') back();
-      else if (a === 'snd') { Sound.setMuted(!Sound.muted()); b.textContent = sndLabel(); if (!Sound.muted()) Sound.speak('Son activé'); }
+      else if (a === 'snd') { Sound.setMuted(!Sound.muted()); b.innerHTML = sndLabel(); if (!Sound.muted()) Sound.speak('Son activé'); }
       else if (a === 'leg') { M.cur = parseInt(b.dataset.i, 10); edit = null; typed = ''; patch(); }
       else if (a === 'swap') {   // doublette : l'autre joueur de l'équipe commence cette manche
         var Cs = calc(), Ls = Cs.legs[M.cur]; if (!M.teams || !Ls || !Ls.next || Ls.next.r !== 0) return;
@@ -5849,7 +5848,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       h += '<div class="pg-label">Joueurs <span id="p-count"></span><button class="pg-link" data-act="shuffle">Tirer l\'ordre</button></div>' +
         '<div class="pg-hint">L\'ordre de saisie est l\'ordre de passage. Un nom vide devient « Joueur 1 », « Joueur 2 »…</div><div id="p-names"></div>' +
         '<button class="tool-btn pg-add" data-act="addp">+ Ajouter un joueur</button><div id="p-roster"></div>' +
-        '<button class="pg-go" data-act="start">▶ Lancer la partie</button>';
+        '<button class="pg-go" data-act="start"><i class="ic ic-play"></i> Lancer la partie</button>';
       return h;
     }
     function renderNames() {
@@ -5940,7 +5939,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
     // ----- Résultat -----
     function shareText() {
       var r = result, w = r.names[r.winner], others = r.names.filter(function(x, i){ return i !== r.winner; });
-      var t = '🎯 Fléchettes PDC · ' + r.start + '\n';
+      var t = 'Fléchettes PDC · ' + r.start + '\n';
       if (r.names.length === 1) t += w + ' : moyenne ' + fmt1(r.avg[0]) + ', meilleure volée ' + r.best[0] + '.';
       else {
         t += w + ' gagne contre ' + others.join(', ');
@@ -5953,7 +5952,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       var r = result, h = '<div class="pg-eyebrow">Victoire</div><h2 class="pg-title">' + esc(r.names[r.winner]) + '</h2>';
       h += '<div class="pg-score">' + (r.names.length > 1 ? r.legs.join(' – ') + ' <small>manches</small>' : 'Partie terminée') + '</div>';
       h += '<div class="res-grid">' + r.names.map(function(nm, i){
-        return '<div class="res-card' + (i === r.winner ? ' win' : '') + '"><div class="res-name">' + (i === r.winner ? '🏆 ' : '') + esc(nm) + '</div>' +
+        return '<div class="res-card' + (i === r.winner ? ' win' : '') + '"><div class="res-name">' + (i === r.winner ? '<i class="ic ic-cup"></i> ' : '') + esc(nm) + '</div>' +
           '<div class="res-row"><span>Moyenne (3 fl.)</span><b class="num">' + fmt1(r.avg[i]) + '</b></div>' +
           '<div class="res-row"><span>Meilleure volée</span><b class="num">' + r.best[i] + '</b></div>' +
           '<div class="res-row"><span>Volées à 100+</span><b class="num">' + r.c100[i] + '</b></div>' +
@@ -7279,7 +7278,6 @@ if ('serviceWorker' in navigator) {
 </script>
 <style>
 /* COPIE DE TEST — mode photos */
-body.pt-on .tm-title::after { content: ' 📷'; }
 .home-tile.pt-wide { grid-column: 1 / -1; min-height: 84px; }
 .pt-ov { position: fixed; inset: 0; z-index: 9000; display: none; align-items: center; justify-content: center; padding: 18px; background: rgba(0,0,0,0.72); }
 .pt-ov.show { display: flex; }
@@ -7422,7 +7420,7 @@ body.pt-on .tm-title::after { content: ' 📷'; }
     var d = document.createElement('div');
     d.className = 'pt-ov'; d.id = 'pt-ov'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
     d.innerHTML = '<div class="pt-card">' +
-      '<div class="pt-title">📷 Photographiez la cible</div>' +
+      '<div class="pt-title"><i class="ic ic-photo"></i> Photographiez la cible</div>' +
       '<div class="pt-sub">Avant de retirer vos fléchettes</div>' +
       '<div class="darts-thrown pt-darts" id="pt-darts"></div>' +
       '<label class="pt-shot" id="pt-shot" for="pt-file">Prendre la photo</label>' +
@@ -7665,11 +7663,13 @@ button.ol-code { display: block; width: 100%; padding: 10px; border: 1px dashed 
 .waiting .cm-view .cm-remote.on { inset: 0; width: 100%; height: 100%; border: 0; border-radius: 0; } .waiting .cm-darts, .waiting .cm-hint, .waiting .cm-play .cm-row { display: none; }
 </style>
 <link rel="stylesheet" href="relief3d.css">
+<link rel="stylesheet" href="choix.css">
 <script src="vision.js"></script>
 <script src="camera.js"></script>
 <script src="enligne.js"></script>
 <script src="salon.js"></script>
 <script src="menu3d.js"></script>
+<script src="choix.js"></script>
 <script src="retour.js"></script>
 </body>
 </html>
