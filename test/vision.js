@@ -747,7 +747,7 @@
     if (++this.nsum < 3) return 'lecture';
     for (i = 0; i < v.length; i++) v[i] = this.sum[i] / 3;
     this.sum = null; this.nsum = 0; this.done = now;
-    this.shot = g;   // image analysée, pour qui voudrait la garder
+    this.last = this.shot; this.shot = g;   // image analysée, pour qui voudrait la garder
     this.analyse(v, g, now);
     return 'pret';
   };
