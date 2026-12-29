@@ -60,6 +60,7 @@
         '<div class="cm-row"><button type="button" class="cm-btn" id="cm-find">Chercher la cible</button><button type="button" class="cm-btn" id="cm-turn">Tourner le 20</button></div>' +
         '<button type="button" class="cm-btn cm-main" id="cm-go">Commencer</button>' +
         '<label class="cm-auto"><input type="checkbox" id="cm-keep"> Envoyer mes essais au dossier du club pour améliorer la lecture (images de la cible et cases, sans nom)</label>' +
+        '<label class="cm-auto"><input type="checkbox" id="cm-model"> Lecture assistée par le modèle entraîné (essai, 7 Mo à la première utilisation)</label><div class="cm-stat" id="cm-model-c">Entraîné avec les photos <a href="https://dx.doi.org/10.21227/05e7-xs69" target="_blank" rel="noopener" style="color:inherit">DeepDarts</a> de W. McNally, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color:inherit">CC BY 4.0</a>, modifiées.</div>' +
         '<div class="cm-stat" id="cm-keep-n"></div><div class="cm-row" id="cm-keep-row" hidden><button type="button" class="cm-btn" id="cm-keep-save">Enregistrer le fichier</button><button type="button" class="cm-btn" id="cm-keep-clear">Effacer</button></div></div>' +
       '<div class="cm-play" id="cm-play"><div class="cm-darts" id="cm-darts"></div><div class="cm-vals" id="cm-vals" hidden></div>' +
         '<div class="cm-hint">Un appui : choisir la case. Double appui : passer à la case voisine.</div>' +
@@ -85,6 +86,7 @@
     $('cm-turn').addEventListener('click', turn);
     $('cm-go').addEventListener('click', go);
     $('cm-keep').addEventListener('change', function () { lset(K_SEND, this.checked ? '1' : '0'); if (!this.checked) visit = null; keepShow(); });
+    if (window.PDCModele) { $('cm-model').checked = window.PDCModele.on(); $('cm-model').addEventListener('change', function () { window.PDCModele.set(this.checked); }); } else $('cm-model').parentNode.hidden = $('cm-model-c').hidden = true;
     $('cm-keep-save').addEventListener('click', keepSave);
     $('cm-keep-clear').addEventListener('click', keepClear);
     $('cm-ok').addEventListener('click', function () { validate(false); });
@@ -134,6 +136,7 @@
     });
   }
   function startCam() {
+    if (!far && window.PDCModele) window.PDCModele.load();
     if (far || starting || eyes.every(function (e) { return (e === eye ? stream : e.stream) || e.err; })) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { status('Ce navigateur ne donne pas accès à la caméra. Ouvrez l\'application dans Chrome.', 'err'); return; }
     var id = ++session, bad = ''; starting = true;
@@ -510,12 +513,19 @@
     status(out.length ? out.map(nameOf).join(' et ') + ' : cible non trouvée, lecture sans elle. Mémorisation…' : 'Cible vide : mémorisation…', out.length ? 'warn' : '');
     clearTimeout(timer); loop();
   }
+  // Avis du modèle entraîné : ignoré si, entre-temps, la caméra a été fermée ou recalibrée.
+  function advice(after, before, done) {
+    var me = this;
+    return !!window.PDCModele && window.PDCModele.ask(after, before, function (L) {
+      save(); if (isOpen && mode === 'play' && eyes.some(function (e) { return e.tracker && e.tracker.o === me; })) done(L);
+    });
+  }
   function aim(i) {
     var w = video.videoWidth, h = video.videoHeight, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     for (var j = 0; j < 24; j++) { var p = V.apply(H, 205 * Math.sin(j * Math.PI / 12), -205 * Math.cos(j * Math.PI / 12)); x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
     x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(w, Math.ceil(x1)); y1 = Math.min(h, Math.ceil(y1));
     roi = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-    tracker = new V.Tracker({ H: H, w: w, h: h, zoom: zoom, onEvent: function (t, d) {
+    tracker = new V.Tracker({ H: H, w: w, h: h, zoom: zoom, ask: advice, onEvent: function (t, d) {
       if (t === 'vide') H = tracker.H;
       if (fusion) fusion.add(i, t, d, performance.now()); else onEvent(t, d);
     } });
@@ -744,7 +754,7 @@
     return { c: c, H: V.norm(V.mul([g.k, 0, -g.ox, 0, g.k, -g.oy, 0, 0, 1], tracker.H)) };
   }
   function keepEmpty() { visit = sending() ? { vide: shot(), lues: [] } : null; }
-  function keepDart(d) { if (visit && sending()) visit.lues.push({ s: shot(), l: d.l, x: d.x, y: d.y, sure: !!d.sure, late: !!d.late, cams: d.cams || 1, alt: d.alt || null, raw: d.raw || null }); }
+  function keepDart(d) { if (visit && sending()) visit.lues.push({ s: shot(), l: d.l, x: d.x, y: d.y, sure: !!d.sure, late: !!d.late, cams: d.cams || 1, alt: d.alt || null, raw: d.raw || null, both: d.both || null }); }
   function keepEnd() {
     var v = visit; visit = null;
     if (!v || !v.vide || !v.lues.length || !sending()) return;
@@ -755,7 +765,7 @@
     var ref = function (q) { return q ? { at: q.at, H: q.H.map(function (n) { return +n.toPrecision(7); }) } : null; };
     var fin = darts.map(function (d) { return { l: d.l, n: d.n, m: d.m, v: d.v }; }), total = sum();
     var data = { format: 'essai-camera-1', zoom: seen[0] && seen[0] !== eye ? seen[0].zoom : zoom, cameras: Math.max(1, seen.length), vide: ref(v.vide), finales: fin.map(function (d) { return d.l; }),
-      lues: v.lues.map(function (q) { return { l: q.l, x: q.x, y: q.y, sure: q.sure, late: q.late, cams: q.cams, alt: q.alt, raw: q.raw, img: ref(q.s) }; }) };
+      lues: v.lues.map(function (q) { return { l: q.l, x: q.x, y: q.y, sure: q.sure, late: q.late, cams: q.cams, alt: q.alt, raw: q.raw, both: q.both, img: ref(q.s) }; }) };
     data.corrige = data.finales.join() !== data.lues.map(function (q) { return q.l; }).join();
     c.toBlob(function (b) {
       if (!b) return;
