@@ -709,15 +709,12 @@
     box.classList.add('show'); document.body.classList.add('cam-on');
     waiting = false; setMode('calib'); picker(); startCam(); refresh();
     if (window.PDCOnline) window.PDCOnline.showRemote($('cm-remote'));
-    try { history.pushState({ pdcCam: 1 }, ''); } catch (e) {}
   }
-  function close(fromBack) {
+  function close() {   // la touche Retour d'Android passe par retour.js
     if (!isOpen) return;
     isOpen = false; clearTimeout(tapT); tapI = -1; stopCam(); fusion = null; seen = []; each(function () { tracker = null; }); api = null;
     box.classList.remove('show'); document.body.classList.remove('cam-on');
-    if (fromBack !== true) { try { if (history.state && history.state.pdcCam) history.back(); } catch (e) {} }
   }
-  window.addEventListener('popstate', function () { if (isOpen) close(true); });   // touche Retour d'Android
   window.PDCCamera = { constraints: CAM, refresh: refresh, open: open, close: close, isOpen: function () { return isOpen; } };
   function init() { var t = document.getElementById('home-cam'); if (t) t.addEventListener('click', function () { open(null); }); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
