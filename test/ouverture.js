@@ -1,5 +1,5 @@
 /* COPIE DE TEST : animation d'ouverture « Le phénix du club ». Le logo est une pièce d'or qui prend feu, un phénix de flammes
-   s'ouvre derrière elle, la pièce tourne puis va se poser à sa place dans le bandeau. Environ trois secondes, un appui la passe.
+   s'ouvre derrière elle, la pièce tourne puis va se poser à sa place dans le bandeau. Environ six secondes, un appui la passe.
    Chargé tout en haut de la page pour la cacher dès le départ. Une seule image WebGL, supprimée à la fin.
    Pas d'animation : lien d'invitation, partie ou exercice repris, page rechargée, animations réduites, téléphone sans WebGL. */
 (function () {
@@ -109,16 +109,16 @@
   function ramp(a, b, t) { t = Math.max(0, Math.min(1, (t - a) / (b - a))); return t * t * (3 - 2 * t); }
 
   // ---------- Déroulé (secondes) ----------
-  var FLY = 2.15, LAND = 2.95, END = 3.3;
+  var OUT = 4.3, FLY = 5.05, LAND = 5.85, END = 6.2;   // ailes ouvertes de 1,3 à OUT, le feu s'éteint, courte pause, puis la pièce s'envole
   function frame(t) {
-    var w2 = W / 2, h2 = H / 2, big = Math.min(W * 0.21, H * 0.17, 170), fire = ramp(0.25, 1.0, t) * (1 - ramp(FLY - 0.1, FLY + 0.5, t)), k = ramp(FLY, LAND, t);
+    var w2 = W / 2, h2 = H / 2, big = Math.min(W * 0.21, H * 0.17, 170), fire = ramp(0.25, 1.0, t) * (1 - ramp(OUT, OUT + 0.6, t)), k = ramp(FLY, LAND, t);
     var img = document.querySelector('#app-header img'), r = img && img.getBoundingClientRect(), tx = w2, ty = H * 0.46, tr = big;
     if (r && r.width) { tx = r.left + r.width / 2; ty = r.top + r.height / 2; tr = r.width / 2; }
     var cx = w2 + (tx - w2) * k, cy = H * 0.46 + (ty - H * 0.46) * k - Math.sin(k * 3.14159) * H * 0.04, R = big * (0.86 + 0.14 * ramp(0, 0.7, t)); R += (tr - R) * k;
-    var spin = 6.28319 * (2 * ramp(0.75, FLY + 0.1, t) + ramp(FLY, LAND, t)), x = cx / w2 - 1, y = 1 - cy / h2, rx = R / w2, ry = R / h2;
+    var spin = 6.28319 * (ramp(0.8, 2.1, t) + ramp(3.0, 4.4, t) + ramp(FLY, LAND, t)), x = cx / w2 - 1, y = 1 - cy / h2, rx = R / w2, ry = R / h2;
     bg.style.opacity = 1 - ramp(FLY + 0.05, FLY + 0.6, t); cv.style.opacity = 1 - ramp(LAND + 0.12, END, t);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    var open = 0.35 + 0.65 * ramp(0.3, 1.25, t) + 0.05 * Math.sin(t * 5);
+    var open = 0.35 + 0.65 * ramp(0.3, 1.25, t) + 0.05 * Math.sin(t * 4.2) * ramp(0.8, 1.6, t);
     if (fire > 0.01) {
       use(P.fire, B.quad, 2); gl.uniform4f(P.fire.box, x, y + 0.06 * ry * 2, rx * 2.95, ry * 2.95); gl.uniform1f(P.fire.t, t); gl.uniform1f(P.fire.on, open); gl.uniform1f(P.fire.a, fire); tex(P.fire.nz, X.nz, 0); tex(P.fire.mk, X.mk, 1); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
@@ -131,7 +131,7 @@
   }
 
   // ---------- Départ, saut et fin ----------
-  var t = 0, last = 0, ready = false, raf = 0, dead = now() + 9000;
+  var t = 0, last = 0, ready = false, raf = 0, dead = now() + 15000;
   function step(n) {
     if (!box) return;
     if (now() > dead) { end(); return; }
