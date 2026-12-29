@@ -16,7 +16,8 @@
     if (r <= R.outer) return { n: 25, m: 1, v: 25, l: '25' };
     if (r > R.d2) return { n: 0, m: 0, v: 0, l: '0' };
     var k = Math.round(Math.atan2(x, -y) / SEG); k = ((k % 20) + 20) % 20;
-    var n = ORDER[k], m = (r >= R.t1 && r <= R.t2) ? 3 : (r >= R.d1 ? 2 : 1);
+    // Triple : 1 mm de marge vers le centre. La bande peinte y dépasse un peu, et toutes les lectures vérifiées entre 98 et 99 mm étaient des triples.
+    var n = ORDER[k], m = (r >= R.t1 - 1 && r <= R.t2) ? 3 : (r >= R.d1 ? 2 : 1);
     return { n: n, m: m, v: n * m, l: (m === 3 ? 'T' : (m === 2 ? 'D' : '')) + n };
   }
   // Distance (mm) au fil le plus proche : sert à signaler les fléchettes douteuses.
@@ -688,7 +689,7 @@
     this.o = o; this.H = o.H; this.reset();
   }
   Tracker.prototype.reset = function () {
-    this.prev = null; this.mask = null; this.vide = null; this.ref = null; this.busy = null; this.sum = null; this.nsum = 0;
+    this.prev = null; this.mask = null; this.vide = null; this.ref = null; this.busy = null; this.sum = null; this.nsum = 0; this.wait = null;
     this.count = 0; this.known = []; this.light = null; this.phase = 'init'; this.still = 0; this.done = false; this.odd = 0; this.hold = null; this.want = false; this.stuck = 0; this.log = []; this.asking = null; this.full = this.fullMap = null;
   };
   Tracker.prototype.emit = function (t, d) { if (this.o.onEvent) this.o.onEvent(t, d || {}); };
@@ -712,7 +713,7 @@
     return warp(g.img, mul([g.k, 0, 0, 0, g.k, 0, 0, 0, 1], this.H), new Uint8Array(3 * NP), g.ox, g.oy);
   };
   // Bouton « Relancer » : la prochaine image nette devient la nouvelle cible vide, comme si le retrait venait d'être vu.
-  Tracker.prototype.restart = function () { this.want = true; this.hold = null; this.still = 0; this.sum = null; this.nsum = 0; this.done = false; };
+  Tracker.prototype.restart = function () { this.want = true; this.hold = null; this.still = 0; this.sum = null; this.nsum = 0; this.done = false; this.wait = null; };
   // Reste-t-il une fléchette, par rapport à une ancienne image de la cible vide ?
   Tracker.prototype.left = function (v, g, old) {
     var f = fit(v, old); if (!f || f.move > 40) return false;
@@ -737,8 +738,16 @@
     // Ombre qui tremble, feuillage au soleil : si rien n'est immobile depuis 6 s, on se contente d'une image presque nette.
     if (m <= 0.0012 || !this.calm) this.calm = now;
     if (now - this.calm > 6000 && !this.shaky) this.note('agite', +m.toFixed(4)); this.shaky = now - this.calm > 6000;
-    if (m > (this.shaky ? 0.004 : 0.0012)) { this.still = now; this.sum = null; this.nsum = 0; this.done = false; return 'bouge'; }
+    if (m > (this.shaky ? 0.004 : 0.0012)) { this.still = now; this.sum = null; this.nsum = 0; this.done = false; this.wait = null; return 'bouge'; }
     if (now - this.still < 280) return 'attente';
+    // Rien n'a bougé pendant la prise de vue non plus : on peut lire. Une fléchette arrivée pile à ce moment-là serait à moitié effacée,
+    // mal lue, puis lue une deuxième fois une seconde et demie plus tard.
+    if (this.wait) {
+      var W = this.wait; this.wait = null; this.done = now;
+      this.last = this.shot; this.shot = W.g;   // image analysée, pour qui voudrait la garder
+      this.analyse(W.v, W.g, now);
+      return 'pret';
+    }
     if (this.done && now - this.done < 1500) return 'pret';
     // moyenne de 3 images nettes : moins de bruit
     var g = full(), v = this.view(g), i;
@@ -746,10 +755,8 @@
     for (i = 0; i < v.length; i++) this.sum[i] += v[i];
     if (++this.nsum < 3) return 'lecture';
     for (i = 0; i < v.length; i++) v[i] = this.sum[i] / 3;
-    this.sum = null; this.nsum = 0; this.done = now;
-    this.last = this.shot; this.shot = g;   // image analysée, pour qui voudrait la garder
-    this.analyse(v, g, now);
-    return 'pret';
+    this.sum = null; this.nsum = 0; this.wait = { v: v, g: g };
+    return 'lecture';
   };
   function strong(D) { var b = blobs(D), n = 0; b.forEach(function (q) { n += q.n; }); return { list: b, n: n, big: b.length ? b[0].n : 0 }; }
   Tracker.prototype.empty = function (v, g) {   // la cible est libre : nouvelle image de référence
