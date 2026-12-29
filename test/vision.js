@@ -751,24 +751,37 @@
     d.late = true; this.add(d, true);
   };
   // ---------- Plusieurs caméras autour de la même cible ----------
+  // Couronne des chiffres, déroulée : 13 cercles de 720 points
+  function ring(v) {
+    var o = [], a, q;
+    for (q = 173; q <= 197; q += 2) {
+      var L = new Float32Array(720), m = 0, d = 0;
+      for (a = 0; a < 720; a++) {
+        var t = a * Math.PI / 360, i = 3 * (Math.round((HALF - q * Math.cos(t)) * PX - 0.5) * S + Math.round((HALF + q * Math.sin(t)) * PX - 0.5));
+        L[a] = v[i] + 2 * v[i + 1] + v[i + 2]; m += L[a] / 720;
+      }
+      for (a = 0; a < 720; a++) { L[a] -= m; d += L[a] * L[a]; }
+      d = Math.sqrt(d) || 1; for (a = 0; a < 720; a++) L[a] /= d;
+      o.push(L);
+    }
+    return o;
+  }
+  // Résumé de cette couronne (7 cercles, un octet par point), pour caler la caméra d'un autre téléphone sans lui envoyer d'image
+  function digest(v) {
+    var o = '';
+    ring(v).forEach(function (L, n) { if (n % 2) return; for (var a = 0; a < 720; a++) o += String.fromCharCode(Math.max(0, Math.min(255, Math.round(128 + 800 * L[a])))); });
+    return btoa(o);
+  }
+  function undigest(t) {
+    var b = atob(t), R = [], n, a, L; if (b.length !== 5040) return null;
+    for (n = 0; n < 7; n++) { L = new Float32Array(720); for (a = 0; a < 720; a++) L[a] = (b.charCodeAt(n * 720 + a) - 128) / 800; R.push(L); }
+    return { rings: R };
+  }
   // De combien tourner le calibrage B pour que ses chiffres se superposent à ceux de A ? va, vb : vues redressées.
   // Renvoie { turn : nombre de cases, sure } ; les anneaux rouges et verts n'autorisent que les nombres pairs.
-  function align(va, vb) {
-    var ring = function (v) {
-      var o = [], a, q;
-      for (q = 173; q <= 197; q += 2) {
-        var L = new Float32Array(720), m = 0, d = 0;
-        for (a = 0; a < 720; a++) {
-          var t = a * Math.PI / 360, i = 3 * (Math.round((HALF - q * Math.cos(t)) * PX - 0.5) * S + Math.round((HALF + q * Math.sin(t)) * PX - 0.5));
-          L[a] = v[i] + 2 * v[i + 1] + v[i + 2]; m += L[a] / 720;
-        }
-        for (a = 0; a < 720; a++) { L[a] -= m; d += L[a] * L[a]; }
-        d = Math.sqrt(d) || 1; for (a = 0; a < 720; a++) L[a] /= d;
-        o.push(L);
-      }
-      return o;
-    };
-    var A = ring(va), B = ring(vb), res = [];
+  function align(va, vb) {   // va peut aussi être un résumé reçu d'un autre téléphone (voir digest)
+    var A = va.rings || ring(va), B = ring(vb), res = [];
+    if (va.rings) B = B.filter(function (L, n) { return n % 2 === 0; });
     for (var k = 0; k < 20; k += 2) {
       var best = -1;
       for (var e = -4; e <= 4; e++) {   // petit jeu : les chiffres en fil de fer sont un peu en avant de la cible
@@ -805,7 +818,7 @@
     return best;
   }
   // n : nombre de caméras ; onEvent : mêmes événements qu'un Tracker. add(caméra, type, données, heure) puis tick(heure) régulièrement.
-  function Fusion(n, onEvent) { this.n = n; this.emit = onEvent; this.eye = []; for (var i = 0; i < n; i++) this.eye.push({ ok: true, fresh: false, empty: false, count: 0 }); this.groups = []; this.phase = 'init'; this.count = 0; this.clearAt = 0; }
+  function Fusion(n, onEvent) { this.n = n; this.emit = onEvent; this.eye = []; for (var i = 0; i < n; i++) this.eye.push({ ok: true, fresh: false, empty: false, count: 0 }); this.groups = []; this.phase = 'init'; this.count = 0; this.clearAt = 0; this.wait = Fusion.WAIT; }
   Fusion.WAIT = 1300;
   Fusion.prototype.live = function () { return this.eye.filter(function (e) { return e.ok; }).length; };
   Fusion.prototype.add = function (i, t, d, now) {
@@ -836,7 +849,11 @@
   };
   Fusion.prototype.show = function (g, now) {
     var need = Math.min(2, this.live()), n = g.L.length;
-    if (!g.out && n < this.live() && now - g.t < (n >= need ? 350 : Fusion.WAIT)) return;
+    if (!g.out && n < this.live() && now - g.t < (n >= need ? 350 : this.wait)) return;
+    if (!g.out && n === 1 && this.live() === 2) {   // deux caméras, une seule fléchette, deux endroits différents : on garde la lecture la plus nette, à vérifier
+      var o = this.groups.filter(function (q) { return q !== g && !q.out && !q.dead && q.L.length === 1 && q.L[0].eye !== g.L[0].eye && !q.late && !g.late; })[0];
+      if (o) { if (o.L[0].sure && !g.L[0].sure) { var z = g; g = o; o = z; } o.dead = true; g.other = [o.L[0].x, o.L[0].y]; }
+    }
     if (!g.out && n < 2 && this.live() > 2) { g.dead = true; return; }   // vue par une seule caméra sur trois : une ombre ou un reflet
     var m = n > 1 ? meet(g.L) : g.L[0];
     g.weak = n < this.live() && (n < 2 || m.far > 0);
@@ -845,10 +862,14 @@
       if (!w) return;
       g.out = w.out; w.out = null; w.dead = true;
     }
+    // Deux caméras qui lisent la même case ont raison ensemble : le point moyen ne doit pas passer de l'autre côté d'un fil.
+    var same = n > 1 ? g.L.map(function (q) { return scoreAt(q.x, q.y).l; }) : [], gap = function (q) { return Math.pow(q.x - m.x, 2) + Math.pow(q.y - m.y, 2); };
+    if (n === 2 && same[0] === same[1] && scoreAt(m.x, m.y).l !== same[0]) { var c = gap(g.L[0]) < gap(g.L[1]) ? g.L[0] : g.L[1]; if (gap(c) < 100) m = { x: c.x, y: c.y, off: m.off, far: m.far, moved: true }; }
     var s = scoreAt(m.x, m.y), agree = n > 1 && m.off.filter(function (o) { return o < 2.5; }).length > 1 && m.far < n - 1;
     var d = g.out || {}, was = d.l;
     d.x = m.x; d.y = m.y; d.n = s.n; d.m = s.m; d.v = s.v; d.l = s.l; d.cams = n; d.late = !!g.late;
-    d.sure = agree && wireDistance(m.x, m.y) > 1.2; d.alt = null; d.raw = null; d.alts = null;
+    d.sure = agree && !m.moved && wireDistance(m.x, m.y) > 1.2 && (n !== 2 || same[0] === s.l || same[1] === s.l); d.alt = null; d.raw = null; d.alts = null;
+    if (n === 1) { d.alt = g.other || g.L[0].alt || null; d.raw = g.L[0].raw || null; if (this.live() === 1) d.sure = !!g.L[0].sure; }   // seule caméra encore en service : son propre avis compte
     if (!g.out) { g.out = d; this.count++; this.emit('dart', d); } else if (!d.fixed && was !== d.l) this.emit('precise', d);
   };
   Fusion.prototype.tick = function (now) {
@@ -871,7 +892,7 @@
   }
 
   var V = { ORDER: ORDER, R: R, SEG: SEG, scoreAt: scoreAt, wireDistance: wireDistance, neighbours: neighbours, apply: apply, inv: inv, mul: mul, norm: norm, fromPoints: fromPoints, findBoard: findBoard, refine: refine,
-    S: S, PX: PX, HALF: HALF, warp: warp, cameraPose: cameraPose, tailShift: tailShift, diffMap: diffMap, blobs: blobs, findDart: findDart, Tracker: Tracker, Fusion: Fusion, meet: meet, align: align, turned: turned, placement: placement };
+    S: S, PX: PX, HALF: HALF, warp: warp, cameraPose: cameraPose, tailShift: tailShift, diffMap: diffMap, blobs: blobs, findDart: findDart, Tracker: Tracker, Fusion: Fusion, meet: meet, align: align, digest: digest, undigest: undigest, turned: turned, placement: placement };
   root.PDCVision = V;
   if (typeof module !== 'undefined' && module.exports) module.exports = V;
 })(typeof window !== 'undefined' ? window : globalThis);

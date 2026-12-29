@@ -6,7 +6,7 @@
   'use strict';
   var root = document.documentElement, now = function () { return performance.now(); };
   function skipIt() {
-    if (/[#&](partie|salon|club)=/.test(location.hash) || matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
+    if (/[#&](partie|salon|club|camera)=/.test(location.hash) || matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
     try {
       if (sessionStorage.getItem('pdc_ouverture')) return true;
       sessionStorage.setItem('pdc_ouverture', '1');
