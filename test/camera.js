@@ -515,10 +515,17 @@
   }
   // Avis du modèle entraîné : ignoré si, entre-temps, la caméra a été fermée ou recalibrée.
   function advice(after, before, done) {
-    var me = this;
-    return !!window.PDCModele && window.PDCModele.ask(after, before, function (L) {
-      save(); if (isOpen && mode === 'play' && eyes.some(function (e) { return e.tracker && e.tracker.o === me; })) done(L);
+    var me = this, own = function (e) { return e.tracker && e.tracker.o === me; };
+    var asked = !!window.PDCModele && window.PDCModele.ask(after, before, function (L) {
+      save(); if (isOpen && mode === 'play' && eyes.some(own)) { done(L); if (isOpen && mode === 'play') reading(seen.findIndex(own), false); }
     });
+    if (asked) { save(); reading(seen.findIndex(own), true); }
+    return asked;
+  }
+  function reading(i, on) {   // prévient le croisement que cette caméra relit une fléchette : il l'attend
+    if (i < 0) return;
+    if (fusion) fusion.reading(i, on, performance.now());
+    if (film) window.PDCDeux.send({ t: 'ev', e: 'lecture', on: on });
   }
   function aim(i) {
     var w = video.videoWidth, h = video.videoHeight, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -623,6 +630,7 @@
     } else if (m.e === 'vide') {
       farCount = 0; farBy = {}; if (live) { if (!farOk) { farOk = true; farJoin(); } fusion.add(i, 'vide', { first: !!m.first }, now); }
     } else if (m.e === 'retrait') { if (live) fusion.add(i, 'retrait', {}, now); }
+    else if (m.e === 'lecture') { if (live) fusion.reading(i, !!m.on, now); return; }
     else if (m.e === 'perdu') { farOk = false; if (live) fusion.add(i, 'perdu', {}, now); }
     if (isOpen) tabs();
   }
