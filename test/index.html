@@ -763,7 +763,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
   body.pad-open::after { content: ''; display: block; height: var(--pad-h, 270px); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } }
 </style>
-<meta name="pdc-build" content="20261229-1700-test">
+<meta name="pdc-build" content="20261229-1800-test">
 </head>
 <body>
 <div class="snd-modal" id="qr-modal" role="dialog" aria-modal="true" aria-label="QR code de l'application"><section class="snd-card qr-card">
@@ -813,7 +813,7 @@ S.removeItem=function(k){return this===L?r.call(this,P+k):r.call(this,k);};}catc
       <button class="home-tile t-grey" id="home-players"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c1.9.8 3 2.7 3 5.6"/></svg>
         <b>Joueurs</b><span>Joueurs et équipes du club</span></button>
       <button class="home-tile t-red pt-wide" id="home-salon" type="button"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-4 4v-4H4z"/><path d="M8 9h8M8 12h5"/></svg>
-        <b>Salon du club</b><span>Qui est en ligne, qui veut jouer, tchat</span><em id="home-salon-note"></em></button>
+        <b>Salon</b><span>Qui est en ligne, qui veut jouer, tchat</span><em id="home-salon-note"></em></button>
       <button class="home-tile t-green pt-wide" id="home-online" type="button"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6M6 5a9 9 0 0 1 12 0M6 19a9 9 0 0 0 12 0"/></svg>
         <b>Jouer en ligne</b><span>À distance, chacun sur sa cible, avec l'image de l'adversaire</span><em id="home-online-note"></em></button>
       <button class="home-tile t-blue pt-wide" id="home-cam" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3z"/></svg>
@@ -7562,7 +7562,8 @@ body.has-vs:not(.live-match) .wrap { padding-bottom: calc(176px + env(safe-area-
 .ol-ov.show { display: block; } .ol-in { max-width: 520px; margin: 0 auto; }
 .ol-in .pg-title { margin-bottom: 10px; } .ol-close { float: right; } .ol-in .text-field { width: 100%; box-sizing: border-box; }
 button.ol-code { display: block; width: 100%; padding: 10px; border: 1px dashed var(--line); border-radius: 16px; background: none; color: inherit; cursor: pointer; } .ol-code small { display: block; font: 500 0.75rem var(--font-body); letter-spacing: 0; color: var(--ink-soft); }
-.ol-code.sl-club { font-size: 1.15rem; letter-spacing: .03em; margin: 0 0 4px; } .sl-join { display: block; width: 100%; margin-top: 6px; }
+.sl-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; } .sl-tabs .pick-chip { min-height: 44px; } html .sl-tabs .pick-chip.on { background: var(--gold); border-color: var(--gold); color: #1a1405; font-weight: 700; }
+.sl-hide { width: 44px; height: 44px; flex: none; border: 0; background: none; color: var(--ink-soft); font: inherit; cursor: pointer; } .sl-join { display: block; width: 100%; margin-top: 6px; }
 .ol-code { font-family: var(--font-head); font-weight: 900; font-size: 2.8rem; letter-spacing: .16em; text-align: center; margin: 12px 0; user-select: all; }
 .ol-join { display: flex; gap: 8px; } .ol-join input { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .14em; font-weight: 700; } .ol-join button { flex: none; }
 .ol-stat { padding: 12px 14px; margin: 12px 0; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); line-height: 1.4; font-size: 0.92rem; }

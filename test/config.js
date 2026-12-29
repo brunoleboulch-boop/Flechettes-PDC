@@ -20,6 +20,6 @@ window.PDC_PHOTO = {
    Attention, ce fichier est public : n'y mettre que des accès prévus pour cela. */
 window.PDC_ENLIGNE = {
   iceServers: [],
-  // Salon du club (salon.js) : base du club, branche « salon » uniquement. Les scores de la copie de test restent locaux. Voir GUIDE-SALON.txt.
+  // Salons (salon.js) : base du club, branche « salon » uniquement. Les scores de la copie de test restent locaux. Voir GUIDE-SALON.txt.
   salonURL: 'https://pornic-darts-competition-default-rtdb.europe-west1.firebasedatabase.app'
 };
